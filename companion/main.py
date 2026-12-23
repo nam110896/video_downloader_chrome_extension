@@ -1,7 +1,7 @@
 import json, os, re, struct, sys, time
 from pathlib import Path
 from urllib.parse import urlsplit
-from engine import save, Problem, tool
+from engine import convert_recording, save, Problem, tool
 from PySide6.QtCore import QThread, Signal, QSettings, Qt
 from PySide6.QtWidgets import (QApplication,QFileDialog,QInputDialog,QLabel,
                                QMessageBox,QProgressBar,QPushButton,QVBoxLayout,QWidget)
@@ -76,7 +76,10 @@ class Task(QThread):
     def run(self):
         self.result='Hoàn tất'
         try:
-            save(self.job,self.dest,self.progress.emit,self.isInterruptionRequested)
+            if self.job["type"]=="webm":
+                convert_recording(self.job["source"],self.dest,self.progress.emit,self.isInterruptionRequested)
+            else:
+                save(self.job,self.dest,self.progress.emit,self.isInterruptionRequested)
         except Problem as e:
             self.result=str(e)
         except Exception:
@@ -95,10 +98,12 @@ class Window(QWidget):
         box=QVBoxLayout(self)
         self.info=QLabel()
         self.info.setTextFormat(Qt.PlainText)
-        self.info.setText(job['type'].upper()+' • '+urlsplit(job['url']).hostname+' • ID '+job['quality'])
+        self.info.setText(job['source'].name if job['type']=='webm' else job['type'].upper()+' • '+urlsplit(job['url']).hostname+' • ID '+job['quality'])
         self.bar=QProgressBar()
         self.label=QLabel('Chờ chọn nơi lưu')
         self.button=QPushButton('Chọn nơi lưu và tải')
+        if job['type']=='webm':
+            self.button.setText('Chọn MP4 mới và chuyển đổi')
         self.history=QPushButton('Lịch sử Companion')
         for w in [self.info,self.bar,self.label,self.button,self.history]:
             box.addWidget(w)
@@ -174,7 +179,16 @@ def main():
     app=QApplication([sys.argv[0]])
     if len(sys.argv)==1:
         try:
-            register()
+            choice,ok=QInputDialog.getItem(None,'Video Stream Downloader','Chức năng',
+                ['Đăng ký hoặc gỡ Companion','MP4 từ bản ghi WebM'],0,False)
+            if ok and choice.startswith('MP4'):
+                source,_=QFileDialog.getOpenFileName(None,'Mở bản ghi WebM','','WebM (*.webm)')
+                if source:
+                    window=Window(dict(type='webm',source=Path(source)))
+                    window.show()
+                    return app.exec()
+            elif ok:
+                register()
         except Exception:
             QMessageBox.warning(None,'VSD','Kiểm tra quyền ghi thư mục và các tệp FFmpeg, FFprobe.')
         return 0

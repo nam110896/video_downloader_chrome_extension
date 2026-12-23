@@ -339,6 +339,11 @@ async function init() {
   [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   key = "tab" + tab.id;
   setupPanel();
+  bind($("record"), () =>
+    chrome.tabs.create({
+      url: chrome.runtime.getURL("recorder.html") + "#" + tab.id,
+    }),
+  );
   if (tab.url?.startsWith("https://animevietsub.zone/phim/")) {
     $("multi").hidden = false;
     bind($("multi"), () =>
