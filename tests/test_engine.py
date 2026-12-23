@@ -16,6 +16,10 @@ class Tests(unittest.TestCase):
         with self.assertRaises(ValueError):
             main.receive(io.BytesIO(struct.pack('<I',40000)))
         w=main.Window(msg);w.show();app.processEvents();w.close()
+        pipe=io.BytesIO(); w=main.Window(msg,pipe);w.publish("downloading",70);w.publish("merging",96);w.close();pipe.seek(0)
+        for state in ["downloading","merging","cancelled"]:
+            size=struct.unpack("<I",pipe.read(4))[0]
+            self.assertEqual(json.loads(pipe.read(size))["state"],state)
 
     def test_errors(self):
         for url in ('http://127.0.0.1/a','http://[::1]/','file:///etc/hosts','https://10.0.0.1'):

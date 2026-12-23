@@ -1,0 +1,32 @@
+import globals from "globals";
+export default [
+  {
+    files: ["extension/*.js"],
+    languageOptions: {
+      sourceType: "script",
+      ecmaVersion: 2023,
+      globals: {
+        ...globals.browser,
+        ...globals.serviceworker,
+        chrome: "readonly",
+        ...Object.fromEntries(
+          "labels messages describe problem active transition isSub stream identity parseMedia toSrt checkVideo readSource S serialize flush clearTab warn pending badge fingerprint storageFailure reportResponse diagnostic expireTrace urls onResponse L jobFor scanPlayers setupPanel $ bind add request tab notify sync"
+            .split(" ")
+            .map((k) => [k, "readonly"]),
+        ),
+      },
+    },
+    rules: {
+      "no-undef": "error",
+      "no-empty": "error",
+      "no-eval": "error",
+      "no-dupe-keys": "error",
+      "no-dupe-args": "error",
+      "no-unreachable": "error",
+      "no-constant-condition": "error",
+      "no-redeclare": ["error", { builtinGlobals: false }],
+      "no-implied-eval": "error",
+      "no-new-func": "error",
+    },
+  },
+];

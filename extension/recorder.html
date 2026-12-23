@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <title>Video Recorder</title>
+    <link rel="stylesheet" href="recorder.css" />
+  </head>
+  <body>
+    <main>
+      <small>VIDEO STREAM DOWNLOADER　 /　 WEBM + OPUS</small>
+      <h1>VIDEO RECORDER</h1>
+      <p id="target"></p>
+      <section>
+        <label
+          >Ghi hình<select id="mode">
+            <option value="tab">Toàn tab</option>
+            <option value="element">Phần tử video</option>
+            <option value="region">Vùng trong tab</option>
+          </select></label
+        >
+        <label
+          >Giới hạn<select id="quality">
+            <option value="0">Nguồn / Auto</option>
+            <option value="720">720p</option>
+            <option value="1080">1080p</option>
+          </select></label
+        >
+        <label
+          >FPS mục tiêu<select id="fps">
+            <option>30</option>
+            <option>60</option>
+          </select></label
+        >
+      </section>
+      <button id="choose" hidden>Chọn vùng bằng chuột</button>
+      <article>
+        <small id="status" aria-live="polite">Sẵn sàng</small>
+        <h2 id="time">00:00:00</h2>
+        <div id="stats"></div>
+      </article>
+      <p id="error" role="alert"></p>
+      <button id="start" disabled>Bắt đầu ghi</button>
+      <button id="stop" disabled>Dừng và lưu</button>
+      <button id="cancel" disabled>Hủy ghi</button>
+      <p>
+        Chỉ ghi nội dung bạn được phép lưu. Không cần toàn màn hình. Giữ kích
+        thước tab cố định. Ghi vùng vẫn thu toàn bộ âm thanh tab. Trong khi ghi,
+        tiếng của tab nguồn không phát qua loa.
+      </p>
+      <p>
+        Xuất MP4 sau khi lưu WebM bằng Companion.exe → MP4. Không hỗ trợ DRM.
+      </p>
+    </main>
+    <script src="recorder.js"></script>
+  </body>
+</html>

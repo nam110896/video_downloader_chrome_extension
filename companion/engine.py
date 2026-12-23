@@ -205,3 +205,25 @@ def save(job,dest,report,cancel):
         else:
             os.link(out,dest)
         report(100,'Hoàn tất')
+
+def convert_recording(source,dest,report,cancel):
+    """Transcode a local WebM chosen in the desktop UI only."""
+    require(source.is_file() and source.suffix.lower()=='.webm','Chọn bản ghi WebM')
+    require(not dest.exists() and dest.suffix.lower()=='.mp4','Chọn tên MP4 mới')
+    report(96,'Đang chuyển WebM sang MP4')
+    with tempfile.TemporaryDirectory(dir=dest.parent) as folder:
+        out=Path(folder)/'recording.mp4'
+        run([tool('ffmpeg'),'-v','error','-nostdin','-n','-protocol_whitelist','file',
+             '-f','matroska','-i',str(source),'-map','0:v:0','-map','0:a:0',
+             '-fps_mode','vfr','-c:v','libx264','-preset','veryfast','-crf','20','-pix_fmt','yuv420p',
+             '-c:a','aac','-b:a','160k','-movflags','+faststart',str(out)],cancel)
+        data=json.loads(run([tool('ffprobe'),'-v','error','-show_entries',
+            'stream=codec_name:format=duration','-of','json',str(out)],cancel))
+        require({s['codec_name'] for s in data['streams']}=={'h264','aac'}
+                and float(data['format']['duration'])>0,'MP4 không hợp lệ')
+        require(not cancel(),'Đã hủy')
+        if os.name=='nt':
+            out.rename(dest)
+        else:
+            os.link(out,dest)
+        report(100,'Hoàn tất')

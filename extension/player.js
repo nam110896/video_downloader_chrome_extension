@@ -1,0 +1,89 @@
+// Runs once on an explicit popup click in the isolated world of permitted frames.
+function readPlayers() {
+  return [...document.querySelectorAll("video")].slice(0, 20).map((v) => {
+    const r = v.getBoundingClientRect();
+    const style = getComputedStyle(v);
+    const visible =
+      r.width > 0 &&
+      r.height > 0 &&
+      style.visibility === "visible" &&
+      style.opacity !== "0";
+    const src = v.currentSrc || v.src || "";
+    return {
+      width: v.videoWidth,
+      height: v.videoHeight,
+      duration: Number.isFinite(v.duration) ? Math.round(v.duration) : 0,
+      area: visible ? Math.round(r.width * r.height) : 0,
+      playing: !v.paused && !v.ended,
+      ready: v.readyState,
+      protected: !!v.mediaKeys,
+      blob: src.startsWith("blob:"),
+      url: /^https?:/.test(src) && src.length <= 16384 ? src : "",
+    };
+  });
+}
+async function scanPlayers(tabId) {
+  if (!(await L.get({ enabled: true })).enabled) throw Error("ERR_DISABLED");
+  const page = await chrome.tabs.get(tabId);
+  let frames;
+  try {
+    frames = await chrome.scripting.executeScript({
+      target: { tabId, allFrames: true },
+      func: readPlayers,
+    });
+  } catch {
+    throw Error("ERR_FRAME_PERMISSION");
+  }
+  const found = frames
+    .flatMap((f) =>
+      (f.result || []).map((player) => ({ ...player, frame: f.frameId })),
+    )
+    .slice(0, 120);
+  await flush(tabId);
+  if ((await chrome.tabs.get(tabId)).url !== page.url)
+    throw Error("ERR_INVALID_MEDIA_URL");
+  return serialize(async () => {
+    const key = "tab" + tabId;
+    const data = (await jobFor(key)) || { items: [], frames: {}, segments: [] };
+    for (const x of data.items) delete x.player;
+    const summary = {
+      frames: frames.length,
+      videos: found.length,
+      visible: 0,
+      blob: 0,
+      matched: 0,
+      unmatched: 0,
+      at: Date.now(),
+    };
+    for (const video of found) {
+      if (!video.area) continue;
+      summary.visible++;
+      if (video.blob) {
+        summary.blob++;
+        continue;
+      }
+      if (!video.url) continue;
+      const u = new URL(video.url);
+      if (u.username || u.password) continue;
+      u.hash = "";
+      const match = data.items.find(
+        (x) =>
+          x.frame === video.frame &&
+          x.url.split("#")[0] === u.href &&
+          !isSub(x),
+      );
+      if (!match) {
+        summary.unmatched++;
+        continue;
+      }
+      const { width, height, area, duration, playing, ready } = video;
+      match.player = { width, height, area, duration, playing, ready };
+      if (video.protected) match.blockedByPlayer = true;
+      summary.matched++;
+    }
+    data.scan = summary;
+    data.time = Date.now();
+    await S.set({ [key]: data });
+    return summary;
+  });
+}

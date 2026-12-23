@@ -1,35 +1,83 @@
-# Video Stream Downloader
+# Video Stream Downloader 1.4.0
 
 Tiện ích Chrome Manifest V3 có giao diện tiếng Việt, giúp tìm video và phụ đề rời trong tab đang phát mà không cần mở F12. Bạn chọn nguồn và bấm tải. Ứng dụng Windows đi kèm có thể ghép các luồng HLS/DASH được hỗ trợ thành MP4.
 
 ## Chọn bản tải
 
-Mở [GitHub Releases](https://github.com/nam110896/video_downloader_chrome_extension/releases) và tìm **Assets** của v1.0. Chỉ cần tải một gói.
+Chọn một gói 1.4.0. Nếu đang dùng 1.0 hoặc 1.1, đóng Companion, sao lưu thư mục cũ, thay thư mục `extension` tại đường dẫn cũ rồi nhấn **Tải lại** ở `chrome://extensions/`. Nếu đổi đường dẫn hoặc ID, hãy đăng ký lại Companion.
 
 | Gói | Khi nào nên dùng |
 | --- | --- |
-| `VideoStreamDownloader-1.0-Chrome.zip` | Tải video trực tiếp, lưu VTT/SRT, xem chất lượng HLS/DASH trên Chrome. |
-| `VideoStreamDownloader-1.0-Full-Win64.zip` | Windows 10/11 x64. Có cả tiện ích và Companion để tải và ghép luồng HLS/DASH thành MP4. |
+| `VideoStreamDownloader-1.4.0-Chrome.zip` | Tải video trực tiếp, lưu VTT/SRT, xem chất lượng HLS/DASH trên Chrome. |
+| `VideoStreamDownloader-1.4.0-Full-Win64.zip` | Windows 10/11 x64. Có cả tiện ích và Companion để tải và ghép luồng HLS/DASH thành MP4. |
 
 Các liên kết **Source code** do GitHub tạo chỉ chứa mã nguồn. Nếu clone repo, bạn có thể nạp ngay thư mục `extension`. Phần Windows cần bản Full hoặc tự đóng gói theo hướng dẫn cuối trang.
 
-> Chỉ dùng với nội dung bạn được phép lưu. Phiên bản 1.0 chưa ký số và chưa kiểm thử toàn bộ trên Windows thật. Không hỗ trợ DRM hoặc truyền hình trực tiếp.
+> Chỉ dùng với nội dung bạn được phép lưu. Phiên bản 1.4.0 chưa ký số và chưa kiểm thử toàn bộ trên Windows thật. Không hỗ trợ DRM hoặc truyền hình trực tiếp.
+
+## VIDEO RECORDER
+
+1. Dùng Chrome 116 trở lên. Phát nội dung bạn có quyền ghi trong tab HTTP(S) bình thường. Đảm bảo trình phát có tiếng. Bấm biểu tượng tiện ích trong chính tab đó, chọn **VIDEO RECORDER**. Kiểm tra tên và số tab trong trang mới.
+2. Chọn **Toàn tab** để ghi nội dung hiển thị trong tab cùng toàn bộ âm thanh của tab. Khi chuyển sang tab khác, nguồn ghi không đổi. Không cần toàn màn hình. Mọi thông báo hoặc quảng cáo xuất hiện trong vùng ghi đều có thể vào tệp.
+3. Để cắt hình, chọn **Vùng trong tab** → **Chọn vùng bằng chuột**. Kéo hình chữ nhật trên trang, thả chuột hoặc bấm Esc để hủy. Vùng cố định theo khung nhìn, không bám theo video. Đừng cuộn trang hoặc đổi kích thước. Âm thanh vẫn là toàn bộ tab.
+4. **Phần tử video** chỉ dùng được khi có đúng một thẻ video đang hiện và phát có tiếng ở tài liệu chính, cùng origin, có captureStream() và track hợp lệ. Không thu giao diện hay phụ đề HTML nằm ngoài video. Nếu không đủ điều kiện, tiện ích báo lỗi. Không dùng cho DRM.
+5. Chọn Nguồn / Auto, 720p hoặc 1080p và 30 hoặc 60 FPS. Bấm **Bắt đầu ghi**. Trên máy yếu, thử 720p, 30 FPS trước. Độ phân giải thu là kích thước khung Chrome cung cấp, có thể khác video gốc. Giới hạn chỉ giảm kích thước, làm tròn xuống số chẵn. Cắt vùng không tăng độ phân giải. FPS mục tiêu và số lần vẽ mỗi giây không đảm bảo số khung hình riêng biệt trong tệp.
+6. **Dừng và lưu** kiểm tra track âm thanh và kích thước video trước khi lưu Recording-…webm trong Tải xuống. Có track vẫn có thể im lặng nếu nguồn không phát tiếng. **Hủy ghi** bỏ dữ liệu tạm. Chỉ một phiên chạy cùng lúc. Có thể mở lại điều khiển từ chính tab nguồn. Đóng hoặc điều hướng tab nguồn sẽ ngắt ghi và thử lưu phần còn đọc được. Không đóng Chrome hay tắt tiện ích trong khi ghi.
+7. Xuất MP4 bằng **Windows/Companion.exe → MP4 từ bản ghi WebM**. Chọn WebM, rồi chọn tên MP4 mới. Quá trình này dùng FFmpeg cục bộ để mã hóa H.264 và AAC. Không cần đăng ký Native Messaging cho thao tác này.
+
+Quyền tabCapture thu tab bạn đã chọn. offscreen giữ luồng ghi và tệp tạm trong vùng lưu trữ riêng của tiện ích. Âm thanh đi thẳng vào MediaRecorder, không kết nối Web Audio đến loa. Chế độ phần tử lấy track riêng và tạm tắt tiếng tab, sau đó khôi phục nếu tiện ích vẫn quản lý trạng thái này. Không thu micro. Để trống ít nhất gấp đôi kích thước dự kiến cho tệp tạm và bản tải. Nếu mất điện, Chrome gặp sự cố hoặc ổ đĩa đầy có thể mất phiên ghi.
 
 ## Cài đặt
 
 1. Giải nén toàn bộ ZIP vào một thư mục cố định có quyền ghi. Giữ nguyên cấu trúc. Không chạy từ cửa sổ ZIP.
 2. Mở chrome://extensions/ trong Google Chrome và bật Developer mode (Chế độ dành cho nhà phát triển).
 3. Bấm Load unpacked (Tải tiện ích đã giải nén). Chọn thư mục **extension** chứa manifest.json. Ghim tiện ích vào thanh công cụ.
-4. Mở lại trang có video bạn được phép lưu, tải lại trang, phát phim rồi bật phụ đề. Bấm tiện ích. Nút Quét lại chỉ đọc các nguồn đã ghi nhận từ lúc tiện ích hoạt động. Nếu chưa có nguồn, thử đóng popup, phát thêm vài giây rồi mở lại.
+4. Mở lại trang có video bạn được phép lưu, tải lại trang, phát phim rồi bật phụ đề. Bấm tiện ích. Nút Quét lại cập nhật trạng thái tải và đọc các nguồn đã ghi nhận từ lúc tiện ích hoạt động. Nếu chưa có nguồn, thử đóng popup, phát thêm vài giây rồi mở lại.
 5. Với MP4, MOV, WebM hoặc M4V, bấm Tải và chọn nơi lưu. Chrome tiếp tục tải nếu bạn đóng popup. Xem lịch sử hoặc hủy ở chrome://downloads/. Với VTT, bạn có thể giữ nguyên hoặc chọn Lưu SRT.
-6. Để tải HLS/DASH, dùng gói Full. Sao chép ID 32 chữ cái của tiện ích tại chrome://extensions/. Nhấp đúp **Windows/Companion.exe**, dán ID và bấm OK. Không cần cài Python, FFmpeg hay dùng dòng lệnh. Tệp EXE chưa ký số. Nếu Windows chặn, hãy kiểm tra nguồn và chữ ký theo chính sách máy, không tắt bảo vệ.
+6. Để tải HLS/DASH, dùng gói Full. Sao chép ID 32 chữ cái của tiện ích tại chrome://extensions/. Nhấp đúp **Windows/Companion.exe**, chọn **Đăng ký hoặc gỡ Companion**, dán ID và bấm OK. Không cần cài Python, FFmpeg hay dùng dòng lệnh. Tệp EXE chưa ký số. Nếu Windows chặn, hãy kiểm tra nguồn và chữ ký theo chính sách máy, không tắt bảo vệ.
 7. Trong tiện ích, mở Cài đặt → Kiểm tra Companion. Chọn Phân tích trên nguồn HLS/DASH, chọn chất lượng rồi bấm Tải MP4 qua Companion. Chọn tên MP4 mới trong cửa sổ Windows. Giữ Chrome và Companion mở đến khi hoàn tất. Có thể đóng popup. Hãy đóng cửa sổ Companion khi muốn chuyển sang tác vụ khác.
-8. Di chuyển thư mục hoặc đổi ID thì đăng ký lại. Để gỡ, mở Companion.exe, nhập REMOVE, gỡ tiện ích trong Chrome rồi xóa thư mục. Đăng ký chỉ dùng tài khoản Windows hiện tại (HKCU Software/Google/Chrome/NativeMessagingHosts/com.vsd.downloader). Lịch sử Companion lưu tối đa 20 tên tệp và kết quả trong HKCU Software/VSD/Downloads.
+8. Di chuyển thư mục hoặc đổi ID thì đăng ký lại. Để gỡ, mở Companion.exe, chọn Đăng ký hoặc gỡ Companion, nhập REMOVE, gỡ tiện ích trong Chrome rồi xóa thư mục. Đăng ký chỉ dùng tài khoản Windows hiện tại (HKCU Software/Google/Chrome/NativeMessagingHosts/com.vsd.downloader). Lịch sử Companion lưu tối đa 20 tên tệp và kết quả trong HKCU Software/VSD/Downloads.
+
+## Kiểm tra DU, DU #2 và HDX(ADS) song song
+
+1. Trên trang tập phim animevietsub.zone, mở tiện ích rồi bấm **3 server** ở chân cửa sổ. Chọn **Quét 3 server**. Tiện ích mở ba tab nền và chỉ tìm liên kết có đúng tên server. Không bấm quảng cáo hoặc tự làm xác minh. Giữ trang quản lý mở.
+2. Nếu cần tương tác, chọn **Mở tab**, kiểm tra đúng tên server, tự bấm Play của trình phát và chờ phim chạy. Quay lại trang quản lý, bấm **Quét lại** của dòng tương ứng. Nếu trang đòi xác minh, thực hiện trực tiếp trên trang. Không cần F12.
+3. Kiểm tra thời lượng và độ phân giải. Đánh dấu các dòng phù hợp, chọn **Tải nguồn đã chọn**. Chrome lưu các tệp riêng vào thư mục tải, không tự ghép ba bản. Có thể hủy từng tệp hoặc mở lịch sử Chrome.
+4. Chỉ những nguồn trực tiếp có URL và frame khớp, có IP hợp lệ, metadata, thẻ hiển thị từ 51.200 pixel vuông và dài ít nhất 120 giây mới đủ điều kiện tải theo nhóm. Nếu có nhiều video dài trong một tab, hãy chọn thủ công. Đây là bộ lọc giảm nhầm quảng cáo, không xác nhận nội dung. URL giống hệt trong một lượt chỉ tải một lần. Các liên kết khác nhau vẫn có thể chứa cùng một tập.
+5. Nếu server từ chối tải, từng dòng báo lỗi riêng. Không tự tải blob, HLS, DASH hay nguồn được bảo vệ trong chế độ nhóm. Đóng ba tab sau khi dùng. Không có bảo đảm cả ba server hoạt động. Với máy yếu, bấm Quét lại từng dòng để chỉ mở server cần thiết.
+
+## Kiểm tra khi video phát nhưng danh sách trống
+
+1. Trong Chrome, bấm biểu tượng mảnh ghép → dấu ba chấm bên cạnh Video Stream Downloader → Quản lý tiện ích. Đảm bảo đang bật đúng bản 1.4.0. Kiểm tra Quyền truy cập trang web. Quyền bị giới hạn có thể bỏ sót iframe và CDN. Chỉ cấp quyền cho các trang bạn tin tưởng.
+2. Quay lại tab phim. Mở tiện ích, kiểm tra trạng thái Đang theo dõi rồi bấm **Chẩn đoán** ở chân cửa sổ.
+3. Bấm **Đo và tải lại**. Thao tác này làm mới tab bỏ qua bộ nhớ đệm của trình duyệt và có thể làm mất vị trí phát. Nếu trang yêu cầu xác minh, làm theo hướng dẫn của trang. Bấm phát, chờ 15–30 giây và bật phụ đề nếu có. Mở lại tiện ích và chọn **Quét lại**.
+4. Mở lại tiện ích trên chính tab đó → **Chẩn đoán** → **Cập nhật**. Bấm **Sao chép báo cáo** để lấy JSON. Bấm **Trở lại** để phân tích nguồn, hoặc **Dừng và xóa báo cáo** để xóa số liệu. Không cần F12.
+5. Nút **Quét lại** dùng quyền scripting để đọc một lần thẻ video trong các khung có quyền, đối chiếu với URL và frame của phản hồi mạng. Video có thời lượng dài được ưu tiên. Kiểm tra thời lượng và độ phân giải trước khi chọn để hạn chế nhầm quảng cáo. Không tự bấm trình phát hoặc liên kết. Trang có thể dùng URL blob hoặc nguồn phát khác URL mạng nên không phải lúc nào cũng khớp. Nó không thể dựng lại lưu lượng đã xảy ra trước khi cài tiện ích.
+
+| Kết quả | Cách hiểu |
+| --- | --- |
+| Không có phản hồi từ worker | Tải lại tiện ích tại chrome://extensions/ và thử lại. |
+| Quyền trang chưa rõ hoặc quyền mọi trang là Không | Kiểm tra Chi tiết tiện ích. Không thể kiểm tra trực tiếp từng CDN mà Chrome không cho quan sát. |
+| Yêu cầu và phản hồi đều bằng 0 | Chưa có sự kiện quan sát được trong đợt đo. Chưa đủ dữ liệu để kết luận nguyên nhân. |
+| Có phản hồi, không có dấu hiệu media | Kiểm tra số lượng trong iframe và các mục bị lọc. Không kết luận DRM. |
+| Có media chưa rõ | Chrome báo loại media nhưng thiếu định dạng nhận diện được. Không tự suy đoán từ dữ liệu nhị phân. |
+| Thiếu IP | Số này bao gồm cả tài nguyên không phải video. Nguồn chưa xác minh sẽ bị khóa tải cho tới khi có phản hồi hợp lệ. |
+| Có dấu hiệu HLS/DASH | Đây là phân loại từ tên tệp hoặc MIME. Bấm Phân tích để kiểm tra nội dung manifest. |
+| HTTP 401/403 | Có yêu cầu bị từ chối, có thể là tài nguyên khác. Không chứng minh video có bảo vệ. |
+
+Bảng đo một tab trong tối đa 10 phút kể cả lúc popup đóng. Dữ liệu chỉ gồm bộ đếm, thời điểm, 12 sự kiện gần nhất theo loại, mã HTTP, frame và nhóm MIME. Báo cáo không kèm URL, IP, cookie hay header xác thực. Sự kiện không có tab được đếm riêng trên toàn worker và không gán vào tab phim. Nút đo mới thay thế lần trước. Dữ liệu chỉ giữ trong phiên, tự dọn sau khi đóng tab hoặc đến đợt dọn sau 20 phút. Danh sách tải thông thường có vòng đời riêng.
+
+## Theo dõi tải
+
+- Chọn **Đang tải** để xem tác vụ của tab. Đóng rồi mở lại popup ngay trên tab đó để theo dõi. Nếu đã chuyển trang hoặc xóa nguồn, mở **Lịch sử** để quản lý tệp trực tiếp, hoặc chuyển sang cửa sổ Companion với tác vụ ghép.
+- Chọn **Phân tích** để xác định master HLS, nhóm các playlist con có URL trùng khớp, xem track trong phần thông tin và chọn chất lượng. Nếu chỉ nhận được đoạn nhỏ, hãy phát lại từ đầu. Không cần mở F12.
+- Nút **Tải MP4** chuyển tác vụ HLS/DASH tới Companion. Với Companion 1.1, popup nhận trạng thái tải, ghép và kết quả. Với bản 1.0, chỉ theo dõi tại cửa sổ Windows. Tác vụ tải trực tiếp có thể hủy trong popup. Tác vụ ghép phải hủy tại Companion.
+- Khi báo thất bại, kiểm tra lịch sử và thử lại. Với video trực tiếp, ứng dụng kiểm tra trạng thái Chrome, tệp tồn tại và kích thước khác 0. Với MP4 ghép, FFprobe kiểm tra track và thời lượng. Việc kiểm tra này không đảm bảo mọi khung hình đều phát đúng.
 
 ## Quyền và dữ liệu
 
 - webRequest và quyền HTTP/HTTPS trên mọi trang giúp nhận diện phản hồi ở trang chính, iframe và CDN, kể cả tên tệp thiếu đuôi. Có thể giới hạn quyền theo trang trong Chrome, nhưng CDN và iframe cũng cần quyền. activeTab lấy tiêu đề khi mở popup. downloads lưu tệp trực tiếp. nativeMessaging kết nối ứng dụng đã đăng ký. storage và alarms lưu cấu hình và dọn nguồn tạm.
-- Không sửa trang, không cần F12, không ghi cookie hay Authorization. Chỉ tải khi bấm. URL đầy đủ có thể chứa mã tạm, được lưu trong storage.session và có thể vào lịch sử tải mặc định của Chrome. Không chia sẻ URL riêng tư. Tắt tự phát hiện để xóa nguồn. Mặc định tối đa 200 mục/tab, dọn sau 60 phút không có nguồn mới, kiểm tra mỗi 5 phút. Bỏ qua segment đã nhận diện, không lưu nhật ký request riêng.
+- Chọn vùng sẽ tạm hiển thị lớp kéo chuột trên trang. Không cần F12, không ghi cookie hay Authorization. Chỉ tải khi bấm. URL đầy đủ có thể chứa mã tạm, được lưu trong storage.session và có thể vào lịch sử tải mặc định của Chrome. Không chia sẻ URL riêng tư. Tắt tự phát hiện để xóa nguồn. Mặc định tối đa 200 mục/tab, dọn sau 60 phút không có nguồn mới, kiểm tra mỗi 5 phút. Chỉ giữ tối đa 40 dấu hiệu loại đoạn theo khung và máy chủ mỗi tab, không lưu URL từng đoạn.
 - Không hỗ trợ giải mã, vượt đăng nhập hay khôi phục token. 401/403 thường cần phát lại hoặc dùng tính năng tải của nhà cung cấp. Không giả mạo thông tin truy cập. Companion chỉ chấp nhận nguồn công khai HTTP/HTTPS cổng chuẩn, ghim IP sau kiểm tra DNS, từ chối chuyển hướng và dùng FFmpeg trên dữ liệu cục bộ. Phần Chrome lọc theo IP phản hồi và dùng trình tải Chrome nên không đảm bảo chặn mọi thay đổi DNS hoặc chuyển hướng sau khi quét. Chỉ sử dụng nguồn đáng tin cậy.
 
 ## Giới hạn bản này
@@ -38,16 +86,16 @@ Các liên kết **Source code** do GitHub tạo chỉ chứa mã nguồn. Nếu
 - Ưu tiên chọn master HLS để nhận diện âm thanh riêng. HLS hữu hạn TS hoặc fMP4 thông thường, không hỗ trợ live, byte range, discontinuity, key, LL-HLS. DASH tĩnh một Period, SegmentTemplate có initialization và duration hoặc SegmentTimeline hữu hạn, cần ID video phân biệt. Chọn audio mặc định HLS hoặc audio đầu tiên DASH. Không chuyển mã, codec phải phù hợp MP4. Tối đa 4 MiB cho danh sách, 64 MiB mỗi đoạn và khoảng 30.000 đoạn mỗi track. Nên để trống hơn gấp đôi dung lượng dự kiến. Không ghi đè MP4 đã có.
 - HLS/DASH hiển thị thông tin track. Chỉ lưu phụ đề rời VTT/SRT được phát hiện thành URL riêng. Không ghép phụ đề phân đoạn, không OCR, không kết luận hard-sub. Nhãn tiếng Việt dựa vào URL hoặc Content-Language. SRT giữ lời và thời gian, bỏ thiết lập vị trí WebVTT.
 - DRM được nhận diện theo dấu hiệu trong manifest và phần đầu dữ liệu. Không phải bộ nhận diện DRM toàn diện. Không dùng cho nội dung được bảo vệ. Không bảo đảm phát hiện nguồn blob, bộ nhớ đệm thiếu IP, đoạn MP4 tên bất thường hoặc luồng cần cookie, referrer, URL chuyển hướng hay địa chỉ ký đã hết hạn. Tránh chọn đoạn ngắn hoặc quảng cáo. Không có bảo đảm tương thích website cụ thể.
-- Chrome có thể ngắt chuyển đổi VTT nếu đóng popup trước khi hộp lưu hoàn tất. Nút hủy Companion có thể phải chờ yêu cầu mạng đang chạy kết thúc.
+- Giữ hộp thoại lưu mở đến khi xác nhận tên tệp. Nút hủy Companion có thể phải chờ yêu cầu mạng đang chạy kết thúc.
 
 ## Kiểm thử và mã nguồn
 
-Bản này dùng worker.js cho sự kiện và bộ nhớ phiên, analysis.js cho phân tích, ui.js cho popup. Không cần content script. Phần Python tách giao diện và giao thức trong main.py khỏi xử lý media trong engine.py. Thư mục Windows chứa bản chạy độc lập. Các lệnh dưới đây chỉ dành cho lập trình viên.
+Bản này dùng worker.js cho sự kiện và bộ nhớ phiên, analysis.js cho phân tích, ui.js cho popup. Chỉ chèn mã ghi phần tử khi bạn chọn chế độ đó. Phần Python tách giao diện và giao thức trong main.py khỏi xử lý media trong engine.py. Thư mục Windows chứa bản chạy độc lập. Các lệnh dưới đây chỉ dành cho lập trình viên.
 
-- Node 22+ với jsdom và playwright. Chạy node tests/unit.cjs rồi node tests/popup.cjs (đặt biến CHROMIUM trỏ đến trình duyệt). Kiểm tra logic worker giả lập, khởi động lại với cùng bộ nhớ, phân loại, lọc, DRM, phụ đề, giao diện, dữ liệu MP4 qua API Chrome giả lập. tests/browser.cjs là kiểm thử tích hợp với Chromium hỗ trợ extension. Chỉ bản sao kiểm thử cho phép máy chủ cục bộ.
-- Python 3.12 với PySide6-Essentials, defusedxml và FFmpeg/FFprobe. Chạy python tests/test_engine.py. Các mẫu hình màu và đường âm thanh im lặng được tạo tại chỗ. Kiểm thử lỗi mạng dùng phản hồi mô phỏng. Các đoạn mẫu đọc từ đĩa thay cho CDN.
-- Đã chạy unit.cjs, popup.cjs trên Chromium headless với API mô phỏng và test_engine.py trên Linux với Qt offscreen, FFmpeg và FFprobe thật. Chưa kiểm chứng Load unpacked trong Chrome thật, tải qua Chrome Downloads thật, Native Messaging trên Windows hoặc website mẫu. Môi trường không chạy được Chromium đầy đủ có extension. Đã kiểm tra định dạng Windows x64 GUI của launcher, chưa chạy EXE trên Windows.
-- Kiểm thử Windows thủ công theo các bước cài đặt. Kiểm tra tệp mở được, thời lượng, tiếng, hình và đồng bộ ở đầu/giữa/cuối. Thử hủy, thử lại và gỡ đăng ký.
+- Node.js 24, chạy `npm ci`, `npx playwright install chromium`, `npm run lint`, `npm test` và `npm run test:e2e`. Kiểm thử trình duyệt dùng bản sao tạm cho phép loopback và tắt hộp thoại Save As. Cần FFmpeg trong PATH.
+- Python 3.12, PySide6-Essentials, defusedxml, FFmpeg và FFprobe. Chạy `python tests/test_engine.py` với mẫu cục bộ có hình và đường tiếng im lặng.
+- So sánh số lần ghi bằng `node tests/bench.cjs` hoặc thêm đường dẫn thư mục extension phiên bản cũ làm tham số. Xem [báo cáo kiểm tra](AUDIT.md).
+- Trong Ubuntu có Zig 0.13 qua gói Python ziglang, zip, unzip, npm và curl, chạy `bash scripts/package.sh` từ thư mục gốc để tạo gói trong release.
 
 ## Đóng gói lại
 
@@ -58,7 +106,13 @@ Bản này dùng worker.js cho sự kiện và bộ nhớ phiên, analysis.js ch
 
 | Đường dẫn | Vai trò |
 | --- | --- |
+| [recorder.html](extension/recorder.html), [recorder.js](extension/recorder.js), [recorder.css](extension/recorder.css) | Điều khiển phiên và chọn vùng. |
+| [capture-worker.js](extension/capture-worker.js), [offscreen.js](extension/offscreen.js) | Quyền tab, vòng đời, tệp tạm và kiểm tra WebM. |
+| [element.js](extension/element.js), [encoder.js](extension/encoder.js) | Lấy track từ video đủ điều kiện, cắt, giới hạn kích thước và ghi. |
+| [tests/record.cjs](tests/record.cjs) | Chromium có cửa sổ trên Xvfb, âm thanh mẫu freedesktop và đầu ra ảo PulseAudio. Xem các bước chạy trong .github/workflows/upgrade.yml. |
 | [extension/manifest.json](extension/manifest.json) | Khai báo quyền Chrome và các thành phần Manifest V3. |
+| [extension/downloads.js](extension/downloads.js), [shared.js](extension/shared.js) | Theo dõi tác vụ, chuyển trạng thái và xử lý mã lỗi. |
+| [diagnostics.js](extension/diagnostics.js), [panel.js](extension/panel.js) | Đếm sự kiện, kiểm tra quyền, bộ nhớ và đường truyền thông báo. |
 | [extension/worker.js](extension/worker.js) | Theo dõi phản hồi mạng, gộp nguồn theo tab và kết nối Native Messaging. |
 | [extension/analysis.js](extension/analysis.js) | Đọc HLS, DASH, kiểm tra dấu hiệu mã hóa và chuyển WebVTT sang SRT. |
 | [extension/ui.js](extension/ui.js), [index.html](extension/index.html), [style.css](extension/style.css) | Cửa sổ danh sách nguồn, bộ lọc, cài đặt và tiến trình tải. |
@@ -78,7 +132,3 @@ Bản này dùng worker.js cho sự kiện và bộ nhớ phiên, analysis.js ch
 | Video không có tiếng | Chọn playlist HLS chính nếu nguồn có âm thanh tách riêng. |
 | Không có phụ đề rời | Bật phụ đề trong trình phát rồi quét lại. Chữ đã nằm trong hình ảnh sẽ không có tệp riêng. |
 | HTTP 401/403 | Phát lại video để làm mới nguồn. Nếu tiếp tục bị từ chối, dùng chức năng tải của nhà cung cấp. |
-
-## Tạo hai gói phát hành
-
-Quy trình [Publish v1.0](.github/workflows/release.yml) chạy kiểm thử, xác minh các gói phụ thuộc theo [runtime.sha256](scripts/runtime.sha256), đóng gói trên Ubuntu và xuất hai tệp ZIP cùng SHA-256. Sau khi phát hành, quy trình tải lại các tệp để đối chiếu. Phiên bản đã phát hành không bị ghi đè tự động.

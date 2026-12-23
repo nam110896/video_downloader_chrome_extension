@@ -1,13 +1,111 @@
-<!doctype html><html lang="vi"><meta charset="utf-8"><title>Video Stream Downloader</title>
-<link rel="stylesheet" href="style.css">
-<header><b>↓</b><div><strong>Video Stream Downloader</strong><small id="state"></small></div><button id="refresh">Quét lại</button></header>
-<nav><select id="filter"><option value="">Tất cả nguồn</option><option>MP4</option><option>HLS</option><option>DASH</option><option value="sub">Phụ đề rời</option></select><button id="history">Lịch sử tải</button><button id="clear">Xóa danh sách</button></nav>
-<section id="list"></section>
-<p id="note"></p>
-<details><summary>Cài đặt</summary>
-<label><input type="checkbox" id="enabled"> Tự động phát hiện trên các trang</label>
-<label>Giới hạn nguồn mỗi tab <input type="number" id="limit" min="1" max="200"></label>
-<label>Xóa sau số phút không hoạt động <input type="number" id="ttl" min="1" max="240"></label>
-<button id="connect">Kiểm tra Companion</button>
-<p>Chỉ tải khi bạn có quyền lưu. URL sao chép có thể chứa mã truy cập riêng tư.</p></details>
-<script src="analysis.js"></script><script src="ui.js"></script></html>
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <title>Video Stream Downloader</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header>
+      <svg aria-hidden="true" viewBox="0 0 36 36">
+        <rect width="36" height="36" rx="11" fill="#64e5c2" />
+        <path
+          d="M18 8v14m-6-6 6 6 6-6M9 24v3h18v-3"
+          fill="none"
+          stroke="#103449"
+          stroke-width="2.6"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+      </svg>
+      <div>
+        <h1>Video Stream Downloader</h1>
+        <span id="state">Đang kết nối…</span>
+      </div>
+      <button
+        id="settings"
+        aria-controls="prefs"
+        aria-expanded="false"
+        title="Cài đặt"
+        aria-label="Cài đặt"
+      >
+        ⚙
+      </button>
+    </header>
+    <nav id="toolbar" aria-label="Nguồn video">
+      <button id="refresh" class="primary">Quét lại</button>
+      <select id="filter" aria-label="Lọc nguồn">
+        <option value="">Tất cả</option>
+        <option value="active">Đang tải</option>
+        <option value="sub">Phụ đề</option>
+        <option>MP4</option>
+        <option>HLS</option>
+        <option>DASH</option>
+        <option>WebM</option>
+        <option>MOV</option>
+        <option>M4V</option>
+      </select>
+      <button id="history" title="Lịch sử tải của Chrome">Lịch sử</button>
+      <button id="clear" title="Xóa nguồn trong tab này">Xóa danh sách</button>
+    </nav>
+    <section id="prefs" hidden>
+      <label>Tự động phát hiện<input type="checkbox" id="enabled" /></label>
+      <label
+        >Số nguồn mỗi tab<input
+          type="number"
+          required
+          id="limit"
+          min="1"
+          max="200"
+      /></label>
+      <label
+        >Thời gian lưu (phút)<input
+          type="number"
+          required
+          id="ttl"
+          min="1"
+          max="240"
+      /></label>
+      <button id="connect">Kiểm tra Companion</button>
+      <p>
+        Chỉ lưu nội dung được phép. URL sao chép có thể chứa mã truy cập riêng
+        tư.
+      </p>
+    </section>
+    <div id="alert" role="status" aria-live="polite" hidden></div>
+    <main id="list" aria-label="Danh sách nguồn">
+      <p>Đang đọc danh sách…</p>
+    </main>
+    <section id="panel" hidden aria-label="Chẩn đoán">
+      <div class="row">
+        <button id="measure" class="primary">Đo và tải lại</button
+        ><button id="updateReport">Cập nhật</button
+        ><button id="copyReport">Sao chép báo cáo</button>
+      </div>
+      <p id="diagStatus" role="status">Đang kiểm tra…</p>
+      <p id="hints"></p>
+      <div id="metrics"></div>
+      <details>
+        <summary>Phản hồi gần đây · tối đa 12 mục</summary>
+        <div id="recent"></div>
+      </details>
+      <p>
+        Đo trong 10 phút trên tab này, kể cả khi đóng popup. Số liệu tính theo
+        sự kiện, không phải số phim. Bộ lọc cũng loại HTML và tài nguyên khác.
+        Quyền tổng quát không xác nhận từng CDN.
+      </p>
+      <button id="resetReport">Dừng và xóa báo cáo</button>
+    </section>
+    <footer>
+      <button id="diagnostics" aria-controls="panel" aria-expanded="false">
+        Chẩn đoán</button
+      ><button id="record">VIDEO RECORDER</button
+      ><button id="multi" hidden>3 server</button><span id="count"></span
+      ><span id="version"></span>
+    </footer>
+    <script src="shared.js"></script>
+    <script src="analysis.js"></script>
+    <script src="panel.js"></script>
+    <script src="ui.js"></script>
+  </body>
+</html>
