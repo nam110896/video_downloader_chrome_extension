@@ -215,7 +215,7 @@ def convert_recording(source,dest,report,cancel):
         out=Path(folder)/'recording.mp4'
         run([tool('ffmpeg'),'-v','error','-nostdin','-n','-protocol_whitelist','file',
              '-f','matroska','-i',str(source),'-map','0:v:0','-map','0:a:0',
-             '-c:v','libx264','-preset','veryfast','-crf','20','-pix_fmt','yuv420p',
+             '-fps_mode','vfr','-c:v','libx264','-preset','veryfast','-crf','20','-pix_fmt','yuv420p',
              '-c:a','aac','-b:a','160k','-movflags','+faststart',str(out)],cancel)
         data=json.loads(run([tool('ffprobe'),'-v','error','-show_entries',
             'stream=codec_name:format=duration','-of','json',str(out)],cancel))

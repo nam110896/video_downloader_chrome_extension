@@ -117,6 +117,7 @@ function check(file, width, height) {
   assert.equal(video.width, width);
   assert.equal(video.height, height);
   assert(+video.nb_read_frames > 2);
+  return Number(video.nb_read_frames);
 }
 (async () => {
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
@@ -195,7 +196,7 @@ function check(file, width, height) {
     await ui.click("#stop");
     await until(["saved"]);
     const first = (await files())[0];
-    check(first, 1280, 720);
+    const originalFrames = check(first, 1280, 720);
     // Playwright uses GUIDs without suffixes. Confirm the container before
     // presenting the downloaded WebM as a local file to Companion.
     assert.match(
@@ -215,7 +216,11 @@ function check(file, width, height) {
       tmp + "/verified.webm",
       tmp + "/converted.mp4",
     ]);
-    check(tmp + "/converted.mp4", 1280, 720);
+    const convertedFrames = check(tmp + "/converted.mp4", 1280, 720);
+    assert(
+      Math.abs(originalFrames - convertedFrames) <= 1,
+      "MP4 frame count changed",
+    );
     await start("tab", 0, 30);
     await wait(1300);
     await ui.click("#cancel");
