@@ -15,6 +15,18 @@ Các liên kết **Source code** do GitHub tạo chỉ chứa mã nguồn. Nếu
 
 > Chỉ dùng với nội dung bạn được phép lưu. Phiên bản 1.4.0 chưa ký số và chưa kiểm thử toàn bộ trên Windows thật. Không hỗ trợ DRM hoặc truyền hình trực tiếp.
 
+## VIDEO RECORDER
+
+1. Dùng Chrome 116 trở lên. Phát nội dung bạn có quyền ghi trong tab HTTP(S) bình thường. Đảm bảo trình phát có tiếng. Bấm biểu tượng tiện ích trong chính tab đó, chọn **VIDEO RECORDER**. Kiểm tra tên và số tab trong trang mới.
+2. Chọn **Toàn tab** để ghi nội dung hiển thị trong tab cùng toàn bộ âm thanh của tab. Khi chuyển sang tab khác, nguồn ghi không đổi. Không cần toàn màn hình. Mọi thông báo hoặc quảng cáo xuất hiện trong vùng ghi đều có thể vào tệp.
+3. Để cắt hình, chọn **Vùng trong tab** → **Chọn vùng bằng chuột**. Kéo hình chữ nhật trên trang, thả chuột hoặc bấm Esc để hủy. Vùng cố định theo khung nhìn, không bám theo video. Đừng cuộn trang hoặc đổi kích thước. Âm thanh vẫn là toàn bộ tab.
+4. **Phần tử video** chỉ dùng được khi có đúng một thẻ video đang hiện và phát có tiếng ở tài liệu chính, cùng origin, có captureStream() và track hợp lệ. Không thu giao diện hay phụ đề HTML nằm ngoài video. Nếu không đủ điều kiện, tiện ích báo lỗi. Không dùng cho DRM.
+5. Chọn Nguồn / Auto, 720p hoặc 1080p và 30 hoặc 60 FPS. Bấm **Bắt đầu ghi**. Trên máy yếu, thử 720p, 30 FPS trước. Độ phân giải thu là kích thước khung Chrome cung cấp, có thể khác video gốc. Giới hạn chỉ giảm kích thước, làm tròn xuống số chẵn. Cắt vùng không tăng độ phân giải. FPS mục tiêu và số lần vẽ mỗi giây không đảm bảo số khung hình riêng biệt trong tệp.
+6. **Dừng và lưu** kiểm tra track âm thanh và kích thước video trước khi lưu Recording-…webm trong Tải xuống. Có track vẫn có thể im lặng nếu nguồn không phát tiếng. **Hủy ghi** bỏ dữ liệu tạm. Chỉ một phiên chạy cùng lúc. Có thể mở lại điều khiển từ chính tab nguồn. Đóng hoặc điều hướng tab nguồn sẽ ngắt ghi và thử lưu phần còn đọc được. Không đóng Chrome hay tắt tiện ích trong khi ghi.
+7. Xuất MP4 bằng **Windows/Companion.exe → MP4 từ bản ghi WebM**. Chọn WebM, rồi chọn tên MP4 mới. Quá trình này dùng FFmpeg cục bộ để mã hóa H.264 và AAC. Không cần đăng ký Native Messaging cho thao tác này.
+
+Quyền tabCapture thu tab bạn đã chọn. offscreen giữ luồng ghi và tệp tạm trong vùng lưu trữ riêng của tiện ích. Âm thanh đi thẳng vào MediaRecorder, không kết nối Web Audio đến loa. Chế độ phần tử lấy track riêng và tạm tắt tiếng tab, sau đó khôi phục nếu tiện ích vẫn quản lý trạng thái này. Không thu micro. Để trống ít nhất gấp đôi kích thước dự kiến cho tệp tạm và bản tải. Nếu mất điện, Chrome gặp sự cố hoặc ổ đĩa đầy có thể mất phiên ghi.
+
 ## Cài đặt
 
 1. Giải nén toàn bộ ZIP vào một thư mục cố định có quyền ghi. Giữ nguyên cấu trúc. Không chạy từ cửa sổ ZIP.
@@ -22,9 +34,9 @@ Các liên kết **Source code** do GitHub tạo chỉ chứa mã nguồn. Nếu
 3. Bấm Load unpacked (Tải tiện ích đã giải nén). Chọn thư mục **extension** chứa manifest.json. Ghim tiện ích vào thanh công cụ.
 4. Mở lại trang có video bạn được phép lưu, tải lại trang, phát phim rồi bật phụ đề. Bấm tiện ích. Nút Quét lại cập nhật trạng thái tải và đọc các nguồn đã ghi nhận từ lúc tiện ích hoạt động. Nếu chưa có nguồn, thử đóng popup, phát thêm vài giây rồi mở lại.
 5. Với MP4, MOV, WebM hoặc M4V, bấm Tải và chọn nơi lưu. Chrome tiếp tục tải nếu bạn đóng popup. Xem lịch sử hoặc hủy ở chrome://downloads/. Với VTT, bạn có thể giữ nguyên hoặc chọn Lưu SRT.
-6. Để tải HLS/DASH, dùng gói Full. Sao chép ID 32 chữ cái của tiện ích tại chrome://extensions/. Nhấp đúp **Windows/Companion.exe**, dán ID và bấm OK. Không cần cài Python, FFmpeg hay dùng dòng lệnh. Tệp EXE chưa ký số. Nếu Windows chặn, hãy kiểm tra nguồn và chữ ký theo chính sách máy, không tắt bảo vệ.
+6. Để tải HLS/DASH, dùng gói Full. Sao chép ID 32 chữ cái của tiện ích tại chrome://extensions/. Nhấp đúp **Windows/Companion.exe**, chọn **Đăng ký hoặc gỡ Companion**, dán ID và bấm OK. Không cần cài Python, FFmpeg hay dùng dòng lệnh. Tệp EXE chưa ký số. Nếu Windows chặn, hãy kiểm tra nguồn và chữ ký theo chính sách máy, không tắt bảo vệ.
 7. Trong tiện ích, mở Cài đặt → Kiểm tra Companion. Chọn Phân tích trên nguồn HLS/DASH, chọn chất lượng rồi bấm Tải MP4 qua Companion. Chọn tên MP4 mới trong cửa sổ Windows. Giữ Chrome và Companion mở đến khi hoàn tất. Có thể đóng popup. Hãy đóng cửa sổ Companion khi muốn chuyển sang tác vụ khác.
-8. Di chuyển thư mục hoặc đổi ID thì đăng ký lại. Để gỡ, mở Companion.exe, nhập REMOVE, gỡ tiện ích trong Chrome rồi xóa thư mục. Đăng ký chỉ dùng tài khoản Windows hiện tại (HKCU Software/Google/Chrome/NativeMessagingHosts/com.vsd.downloader). Lịch sử Companion lưu tối đa 20 tên tệp và kết quả trong HKCU Software/VSD/Downloads.
+8. Di chuyển thư mục hoặc đổi ID thì đăng ký lại. Để gỡ, mở Companion.exe, chọn Đăng ký hoặc gỡ Companion, nhập REMOVE, gỡ tiện ích trong Chrome rồi xóa thư mục. Đăng ký chỉ dùng tài khoản Windows hiện tại (HKCU Software/Google/Chrome/NativeMessagingHosts/com.vsd.downloader). Lịch sử Companion lưu tối đa 20 tên tệp và kết quả trong HKCU Software/VSD/Downloads.
 
 ## Kiểm tra DU, DU #2 và HDX(ADS) song song
 
@@ -65,7 +77,7 @@ Bảng đo một tab trong tối đa 10 phút kể cả lúc popup đóng. Dữ 
 ## Quyền và dữ liệu
 
 - webRequest và quyền HTTP/HTTPS trên mọi trang giúp nhận diện phản hồi ở trang chính, iframe và CDN, kể cả tên tệp thiếu đuôi. Có thể giới hạn quyền theo trang trong Chrome, nhưng CDN và iframe cũng cần quyền. activeTab lấy tiêu đề khi mở popup. downloads lưu tệp trực tiếp. nativeMessaging kết nối ứng dụng đã đăng ký. storage và alarms lưu cấu hình và dọn nguồn tạm.
-- Không sửa trang, không cần F12, không ghi cookie hay Authorization. Chỉ tải khi bấm. URL đầy đủ có thể chứa mã tạm, được lưu trong storage.session và có thể vào lịch sử tải mặc định của Chrome. Không chia sẻ URL riêng tư. Tắt tự phát hiện để xóa nguồn. Mặc định tối đa 200 mục/tab, dọn sau 60 phút không có nguồn mới, kiểm tra mỗi 5 phút. Chỉ giữ tối đa 40 dấu hiệu loại đoạn theo khung và máy chủ mỗi tab, không lưu URL từng đoạn.
+- Chọn vùng sẽ tạm hiển thị lớp kéo chuột trên trang. Không cần F12, không ghi cookie hay Authorization. Chỉ tải khi bấm. URL đầy đủ có thể chứa mã tạm, được lưu trong storage.session và có thể vào lịch sử tải mặc định của Chrome. Không chia sẻ URL riêng tư. Tắt tự phát hiện để xóa nguồn. Mặc định tối đa 200 mục/tab, dọn sau 60 phút không có nguồn mới, kiểm tra mỗi 5 phút. Chỉ giữ tối đa 40 dấu hiệu loại đoạn theo khung và máy chủ mỗi tab, không lưu URL từng đoạn.
 - Không hỗ trợ giải mã, vượt đăng nhập hay khôi phục token. 401/403 thường cần phát lại hoặc dùng tính năng tải của nhà cung cấp. Không giả mạo thông tin truy cập. Companion chỉ chấp nhận nguồn công khai HTTP/HTTPS cổng chuẩn, ghim IP sau kiểm tra DNS, từ chối chuyển hướng và dùng FFmpeg trên dữ liệu cục bộ. Phần Chrome lọc theo IP phản hồi và dùng trình tải Chrome nên không đảm bảo chặn mọi thay đổi DNS hoặc chuyển hướng sau khi quét. Chỉ sử dụng nguồn đáng tin cậy.
 
 ## Giới hạn bản này
@@ -78,7 +90,7 @@ Bảng đo một tab trong tối đa 10 phút kể cả lúc popup đóng. Dữ 
 
 ## Kiểm thử và mã nguồn
 
-Bản này dùng worker.js cho sự kiện và bộ nhớ phiên, analysis.js cho phân tích, ui.js cho popup. Không cần content script. Phần Python tách giao diện và giao thức trong main.py khỏi xử lý media trong engine.py. Thư mục Windows chứa bản chạy độc lập. Các lệnh dưới đây chỉ dành cho lập trình viên.
+Bản này dùng worker.js cho sự kiện và bộ nhớ phiên, analysis.js cho phân tích, ui.js cho popup. Chỉ chèn mã ghi phần tử khi bạn chọn chế độ đó. Phần Python tách giao diện và giao thức trong main.py khỏi xử lý media trong engine.py. Thư mục Windows chứa bản chạy độc lập. Các lệnh dưới đây chỉ dành cho lập trình viên.
 
 - Node.js 24, chạy `npm ci`, `npx playwright install chromium`, `npm run lint`, `npm test` và `npm run test:e2e`. Kiểm thử trình duyệt dùng bản sao tạm cho phép loopback và tắt hộp thoại Save As. Cần FFmpeg trong PATH.
 - Python 3.12, PySide6-Essentials, defusedxml, FFmpeg và FFprobe. Chạy `python tests/test_engine.py` với mẫu cục bộ có hình và đường tiếng im lặng.
@@ -94,6 +106,10 @@ Bản này dùng worker.js cho sự kiện và bộ nhớ phiên, analysis.js ch
 
 | Đường dẫn | Vai trò |
 | --- | --- |
+| [recorder.html](extension/recorder.html), [recorder.js](extension/recorder.js), [recorder.css](extension/recorder.css) | Điều khiển phiên và chọn vùng. |
+| [capture-worker.js](extension/capture-worker.js), [offscreen.js](extension/offscreen.js) | Quyền tab, vòng đời, tệp tạm và kiểm tra WebM. |
+| [element.js](extension/element.js), [encoder.js](extension/encoder.js) | Lấy track từ video đủ điều kiện, cắt, giới hạn kích thước và ghi. |
+| [tests/record.cjs](tests/record.cjs) | Chromium có cửa sổ trên Xvfb, âm thanh mẫu freedesktop và đầu ra ảo PulseAudio. Xem các bước chạy trong .github/workflows/upgrade.yml. |
 | [extension/manifest.json](extension/manifest.json) | Khai báo quyền Chrome và các thành phần Manifest V3. |
 | [extension/downloads.js](extension/downloads.js), [shared.js](extension/shared.js) | Theo dõi tác vụ, chuyển trạng thái và xử lý mã lỗi. |
 | [diagnostics.js](extension/diagnostics.js), [panel.js](extension/panel.js) | Đếm sự kiện, kiểm tra quyền, bộ nhớ và đường truyền thông báo. |

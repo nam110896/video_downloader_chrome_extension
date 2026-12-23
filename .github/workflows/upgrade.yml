@@ -17,10 +17,10 @@ jobs:
           node-version: '24'
       - run: npm ci --ignore-scripts
       - run: npx playwright install chromium
-      - run: sudo apt-get update -qq && sudo apt-get install -y ffmpeg sound-theme-freedesktop xdotool xvfb pulseaudio pulseaudio-utils
+      - run: PKGS="ffmpeg sound-theme-freedesktop xdotool xvfb pulseaudio pulseaudio-utils"; sudo apt-get install -y $PKGS || (sudo apt-get update -qq && sudo apt-get install -y $PKGS)
       - run: npm run lint && npm test && npm run test:e2e
       - run: python3 -m pip install defusedxml
-      - run: pulseaudio --start && pactl load-module module-null-sink sink_name=recordtest && pactl set-default-sink recordtest
+      - run: pulseaudio --start --exit-idle-time=-1 && pactl load-module module-null-sink sink_name=recordtest && pactl set-default-sink recordtest
       - run: xvfb-run -a -s "-screen 0 2000x1200x24" node tests/record.cjs
   portable:
     runs-on: ubuntu-24.04

@@ -226,6 +226,7 @@ p {
   margin: 7px 0;
 }
 footer {
+  flex-wrap: wrap;
   border-top: 1px solid var(--line);
   padding: 10px 14px;
 }
