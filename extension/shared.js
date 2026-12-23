@@ -1,4 +1,9 @@
 const messages = {
+  ERR_DISABLED: "Hãy bật phát hiện trong Cài đặt.",
+  ERR_FRAME_PERMISSION:
+    "Không đọc được khung phát. Kiểm tra quyền truy cập trang và iframe.",
+  ERR_STORAGE_PROVIDER:
+    "Máy chủ lưu trữ báo lỗi tài khoản dự án. Chọn nguồn khác.",
   ERR_NO_VIDEO_FOUND: "Chưa thấy video. Hãy phát video và quét lại.",
   ERR_UNSUPPORTED_FORMAT:
     "Nguồn không được hỗ trợ. Hãy thử một bản video khác.",

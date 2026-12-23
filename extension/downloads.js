@@ -208,6 +208,7 @@ async function handle(m) {
     throw Error("ERR_INVALID_MEDIA_URL");
   if (["traceStart", "traceClear", "diagnose"].includes(m.action))
     return diagnostic(m);
+  if (m.action === "scan") return scanPlayers(m.tab);
   if (m.action === "ping") {
     try {
       if (
@@ -242,6 +243,8 @@ async function handle(m) {
   const x = (await jobFor(k))?.items.find((i) => i.id === m.id);
   if (!x || !x.id || !/^https?:\/\//.test(x.url))
     throw Error("ERR_INVALID_MEDIA_URL");
+  if (x.blockedByPlayer && m.action !== "cancel")
+    throw Error("ERR_DRM_PROTECTED");
   if (x.unverified && m.action !== "cancel")
     throw Error("ERR_INVALID_MEDIA_URL");
   if (m.action === "analyze" && stream(x))

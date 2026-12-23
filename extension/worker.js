@@ -258,4 +258,4 @@ chrome.alarms.onAlarm.addListener(() =>
     }
   }),
 );
-importScripts("downloads.js");
+importScripts("player.js", "downloads.js");

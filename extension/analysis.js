@@ -160,8 +160,24 @@ async function checkVideo(url) {
     referrerPolicy: "no-referrer",
     signal: AbortSignal.timeout(15000),
   });
-  if (!res.ok)
+  if (!res.ok) {
+    if (res.body) {
+      const errorReader = res.body.getReader();
+      try {
+        const { value } = await errorReader.read();
+        if (
+          value &&
+          new TextDecoder()
+            .decode(value.slice(0, 4096))
+            .includes("UserProjectAccountProblem")
+        )
+          throw Error("ERR_STORAGE_PROVIDER");
+      } finally {
+        await errorReader.cancel();
+      }
+    }
     throw Error("HTTP " + res.status + " · Không thể kiểm tra video");
+  }
   const reader = res.body.getReader();
   let data = "";
   try {

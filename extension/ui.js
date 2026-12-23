@@ -124,6 +124,21 @@ function card(x) {
       : related.length && related.length + " phụ đề cùng khung",
   ];
   add(a, "small", meta.filter(Boolean).join(" · "));
+  if (x.player) {
+    const v = x.player;
+    add(
+      a,
+      "small",
+      [
+        v.playing ? "Đang phát" : "Có trong khung phát",
+        v.width && v.width + " × " + v.height,
+        v.duration &&
+          Math.floor(v.duration / 60) + " phút " + (v.duration % 60) + " giây",
+      ]
+        .filter(Boolean)
+        .join(" · "),
+    );
+  }
   const info = add(a, "details");
   add(info, "summary", x.analysis?.kind || filename);
   add(
@@ -140,6 +155,10 @@ function card(x) {
   const row = add(a, "div");
   row.className = "row";
   const busy = active(job?.state);
+  if (x.blockedByPlayer) {
+    add(a, "p", messages.ERR_DRM_PROTECTED);
+    return;
+  }
   if (x.unverified) {
     btn(row, "Tải xuống", () => {}, true).disabled = true;
     add(
@@ -239,6 +258,11 @@ function render() {
       !x.group ||
       !items.some((y) => y.id === x.group) ||
       active(jobs[x.id]?.state),
+  );
+  visible.sort(
+    (a, b) =>
+      (b.player?.duration || 0) - (a.player?.duration || 0) ||
+      (b.player?.area || 0) - (a.player?.area || 0),
   );
   const videos = visible.filter((x) => !isSub(x)).length;
   const filtered = visible.filter(
@@ -347,7 +371,18 @@ async function init() {
     await request("ping");
     notify("Companion đã kết nối.");
   });
-  bind($("refresh"), sync);
+  bind($("refresh"), async () => {
+    await sync();
+    const scan = await request("scan");
+    await reload();
+    notify(
+      scan.matched
+        ? "Khớp " + scan.matched + " nguồn với khung phát. Ưu tiên video dài."
+        : scan.visible
+          ? "Thấy video nhưng chưa khớp URL mạng. Xem Chẩn đoán."
+          : "Chưa thấy thẻ video hiển thị trong khung có quyền.",
+    );
+  });
   bind($("history"), () => chrome.tabs.create({ url: "chrome://downloads/" }));
   bind($("clear"), async () => {
     await request("clear");

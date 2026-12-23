@@ -32,3 +32,9 @@ Không tìm thấy nhu cầu thêm debugger, chèn mã trang hay gửi dữ li�
 - V1.1 đã nhận MP4 qua MIME khi tên không đuôi và xử lý request con có frameId. Nó bỏ qua nội dung phản hồi của chính tài liệu iframe, lọc nhầm IPv6 bắt đầu 2001 và loại im lặng mọi phản hồi thiếu IP. Tái hiện bằng sự kiện mẫu. Đã sửa nhận diện, giữ chặn địa chỉ nội bộ và không cho tải nguồn chưa xác minh.
 - TabId âm không được gán cho trang. Đo riêng lỗi bộ nhớ, kiểm tra quyền và trao đổi popup với worker. Tự cập nhật khi nguồn của tab thay đổi. Không thêm quyền hoặc sửa trang phát.
 - Trang thử nghiệm trả HTTP 403 và hiển thị bước xác minh người thật trước trình phát. Chưa xác nhận được nguyên nhân trên máy người dùng. Không có bằng chứng xác định giao thức hay DRM trên trang đó.
+
+## Bổ sung sau xác minh khu vực • 1.2.1
+
+Sau bước xác minh đã vào được tập 01. Khung DU và DU #2 báo lỗi kết nối trong môi trường thử. HDX có thẻ video trong iframe, kích thước 1280 × 720, thời lượng 1420 giây. Đường dẫn của currentSrc kết thúc bằng .mp4. Khi thử lưu, khung phát chuyển sang lỗi UserProjectAccountProblem của Google Storage. Không có tệp phim đã xác minh. Không suy ra lỗi tương tự trên máy người dùng hoặc giao thức tải thực tế chỉ từ tên tệp.
+
+Phiên bản này thêm quyền scripting để đọc một lần các thuộc tính của thẻ video khi người dùng bấm Quét lại. Không thay đổi mã trang. Đối chiếu URL mạng với khung, bỏ qua thẻ ẩn khi xếp ưu tiên. Báo cáo chỉ lưu số đếm từ lần quét, không lưu URL do thẻ video trả về trong chẩn đoán.

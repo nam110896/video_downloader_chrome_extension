@@ -1,10 +1,11 @@
 {
   "manifest_version": 3,
   "name": "Video Stream Downloader",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Tìm video và phụ đề rời trong tab đang xem. Chỉ tải khi bạn yêu cầu.",
   "permissions": [
     "activeTab",
+    "scripting",
     "webRequest",
     "downloads",
     "storage",

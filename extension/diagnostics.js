@@ -82,6 +82,11 @@ function beforeRequest(d) {
 }
 function onFailure(d) {
   record(d.tabId, "networkErrors");
+  if (d.type === "sub_frame") record(d.tabId, "frameErrors");
+  if (d.type === "media") record(d.tabId, "mediaErrors");
+  if (d.error === "net::ERR_CONNECTION_REFUSED") record(d.tabId, "refused");
+  if (d.error === "net::ERR_BLOCKED_BY_CLIENT")
+    record(d.tabId, "clientBlocked");
 }
 const urls = { urls: ["http://*/*", "https://*/*"] };
 chrome.webRequest.onBeforeRequest.addListener(beforeRequest, urls);
@@ -200,6 +205,7 @@ async function diagnostic(m) {
     await S.remove(test);
     out.storage = result[test] === 1;
     const rows = result["tab" + m.tab]?.items || [];
+    out.scan = result["tab" + m.tab]?.scan;
     out.sources = rows.length;
     out.manifests = rows.filter(stream).length;
     out.parsed = rows.filter(

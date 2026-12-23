@@ -48,7 +48,7 @@ const { chromium } = require("playwright"),
       );
     if (p === "/player")
       return res.end(
-        '<script>for(const f of ["clip?x=1","clip?x=1","vi.vtt","a.m3u8","b.mpd","seg.ts","1.m4s","slow.mp4"])fetch("/"+f)</script>',
+        '<video style="width:640px;height:360px" preload="none" src="/clip?x=1"></video><video hidden src="/slow.mp4" preload="none"></video><script>for(const f of ["clip?x=1","clip?x=1","vi.vtt","a.m3u8","b.mpd","seg.ts","1.m4s","slow.mp4"])fetch("/"+f)</script>',
       );
     if (p.startsWith("/clip") || p === "/slow.mp4") {
       res.setHeader("Content-Type", "video/mp4");
@@ -162,6 +162,16 @@ const { chromium } = require("playwright"),
     );
     const refreshed = await ui.evaluate(() => items);
     rows.splice(0, rows.length, ...refreshed);
+    await ui.locator("#refresh").click();
+    await ui.waitForFunction(() => items.some((i) => i.player), null, {
+      timeout: 6000,
+    });
+    const scan = await ui.evaluate(() => request("diagnose"));
+    console.log("Frame scan", scan.scan);
+    assert.equal(scan.scan.visible, 1);
+    assert.equal(scan.scan.matched, 1);
+    assert.equal(scan.scan.videos, 2);
+    assert(!JSON.stringify(scan).includes("clip?"));
     for (const [label, q] of [
       ["HLS", "720p"],
       ["DASH", "1080p"],

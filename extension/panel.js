@@ -50,7 +50,14 @@ function showReport(d) {
     "Manifest đã lưu / phân tích hỗ trợ",
     (d.manifests ?? "—") + " / " + (d.parsed ?? "—"),
   );
+  if (d.scan) {
+    metric("Khung đã quét / thẻ video", d.scan.frames + " / " + d.scan.videos);
+    metric("Hiển thị / khớp URL mạng", d.scan.visible + " / " + d.scan.matched);
+    metric("Blob / URL chưa khớp", d.scan.blob + " / " + d.scan.unmatched);
+  }
   if (d.trace) {
+    metric("Lỗi iframe / lỗi media", pair("frameErrors", "mediaErrors"));
+    metric("Từ chối kết nối / chặn từ máy", pair("refused", "clientBlocked"));
     metric("Yêu cầu / phản hồi", pair("requests", "responses"));
     metric("Trong iframe / từ cache", pair("inFrame", "cached"));
     metric("Dấu hiệu media / bị lọc tổng cộng", pair("candidates", "filtered"));
