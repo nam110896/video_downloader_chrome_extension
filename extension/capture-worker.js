@@ -6,14 +6,18 @@
   async function ensureDocument() {
     if (!creating)
       creating = (async () => {
-        if (!(await runtime.getContexts({ documentUrls: [url] })).length)
+        if (!(await runtime.getContexts({ documentUrls: [url] })).length) {
+          const { recordTarget: stale } = await S.get("recordTarget");
+          if (stale) await restore(stale.token);
           await chrome.offscreen.createDocument({
             url,
             reasons: ["USER_MEDIA", "BLOBS"],
             justification: "Record selected tab and validate local WebM",
           });
+          return Boolean(stale);
+        }
       })().finally(() => (creating = null));
-    await creating;
+    return creating;
   }
   const engine = (action, data = {}) =>
     runtime.sendMessage({ engine: action, ...data });
@@ -94,9 +98,19 @@
     } else if (s.url?.split("#")[0] === runtime.getURL("recorder.html")) {
       const id = Number(s.url.split("#")[1]);
       if (!Number.isInteger(id) || id <= 0) throw Error("Tab không hợp lệ");
-      await ensureDocument();
-      if (["start", "stop", "cancel", "status"].includes(m.rec))
-        return engine(m.rec, { id, options: m.options });
+      const lost = await ensureDocument();
+      if (lost)
+        return {
+          state: "error",
+          error: "Phiên trước bị gián đoạn, chưa lưu được tệp.",
+          elapsed: 0,
+        };
+      if (["start", "stop", "cancel", "status"].includes(m.rec)) {
+        const state = await engine(m.rec, { id, options: m.options });
+        if (!state?.state)
+          throw Error(state?.error || "Không nhận được trạng thái ghi");
+        return state;
+      }
     }
     throw Error("Yêu cầu không hợp lệ");
   }

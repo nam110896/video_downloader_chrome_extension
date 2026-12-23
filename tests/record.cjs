@@ -122,6 +122,7 @@ function check(file, width, height) {
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   const ctx = await chromium.launchPersistentContext(tmp + "/user", {
     headless: false,
+    downloadsPath: tmp,
     ignoreDefaultArgs: ["--mute-audio"],
     viewport: { width: 1920, height: 1080 },
     args: [
@@ -221,10 +222,22 @@ function check(file, width, height) {
     await ui.click("#start");
     assert.match((await until(["error"])).error, /video/);
     await tab.evaluate(() => document.querySelector("video").play());
-    await start("tab", 720, 30);
+    await ui.selectOption("#mode", "region");
+    await ui.selectOption("#quality", "0");
+    await ui.selectOption("#fps", "30");
+    await ui.click("#choose");
+    await tab.waitForSelector("canvas");
+    await tab.mouse.move(100, 100);
+    await tab.mouse.down();
+    await tab.mouse.move(1060, 640);
+    await tab.mouse.up();
+    await ui.click("#start");
+    const region = await until(["recording"]);
+    assert.deepEqual(region.output, [960, 540]);
     await wait(2200);
     await tab.close();
-    await until(["partial"]);
+    const partial = await until(["partial"]);
+    assert.deepEqual(partial.output, [960, 540]);
     console.log("recording suite passed");
   } catch (e) {
     if (ui) console.log(await ui.locator("body").innerText());

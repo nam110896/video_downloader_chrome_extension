@@ -58,7 +58,7 @@ function requestEnd(s, error, cancel = false) {
       finalize(s);
     }, 8000);
     s.stop();
-  } else if (s.port || s.waiting) finalize(s);
+  } else if (s.port || s.waiting || s.timedOut) finalize(s);
 }
 function dispose(s) {
   s.stream?.getTracks().forEach((t) => t.stop());
@@ -67,6 +67,7 @@ function dispose(s) {
 async function finalize(s) {
   if (s.finished || current !== s) return;
   s.finished = true;
+  if (summary.audio) summary.audio = "Đã dừng thu";
   clearTimeout(s.timer);
   dispose(s);
   try {
@@ -108,7 +109,7 @@ async function finalize(s) {
 function sinkFor(s) {
   return {
     ready(info) {
-      if (summary.state !== "starting") return;
+      if (s.finished || current !== s || summary.state !== "starting") return;
       clearTimeout(s.timer);
       Object.assign(summary, info, {
         state: "recording",
@@ -117,7 +118,7 @@ function sinkFor(s) {
       });
     },
     rate(rate) {
-      summary.rate = rate;
+      if (!s.finished) summary.rate = rate;
     },
     write(blob) {
       if (s.cancel || s.finished || s.diskError) return;
@@ -196,10 +197,14 @@ async function begin(s) {
     s.dir = await navigator.storage.getDirectory();
     s.handle = await s.dir.getFileHandle("capture.webm", { create: true });
     s.writer = await s.handle.createWritable();
+    if (s.finished) {
+      await s.writer.abort();
+      return;
+    }
     if (summary.state !== "starting") return finalize(s);
     const element = o.mode === "element";
     const src = await bridge("source", { id, token, doc: o.doc, element });
-    if (s.finished) return;
+    if (s.finished) return bridge("release", { token: s.token });
     if (summary.state === "stopping") return finalize(s);
     s.waiting = true;
     if (element) return;
@@ -258,10 +263,11 @@ rt.onMessage.addListener((m, sender, reply) => {
       queue: Promise.resolve(),
       pending: 0,
     });
-    s.timer = setTimeout(
-      () => requestEnd(s, "Hết thời gian chờ nguồn", true),
-      15000,
-    );
+    s.timer = setTimeout(() => {
+      s.timedOut = true;
+      if (summary.state === "stopping") finalize(s);
+      else requestEnd(s, "Hết thời gian chờ nguồn", true);
+    }, 15000);
     begin(s);
   } else if (action === "interrupt" && m.token === current?.token && current)
     requestEnd(current, m.reason);
