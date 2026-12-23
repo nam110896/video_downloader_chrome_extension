@@ -40,6 +40,8 @@ const { chromium } = require("playwright"),
   ]);
   const server = http.createServer((req, res) => {
     const p = req.url;
+    if (p === "/" || p === "/player")
+      res.setHeader("Content-Type", "text/html;charset=utf-8");
     if (p === "/")
       return res.end(
         '<iframe src="http://localhost:' +
@@ -100,6 +102,7 @@ const { chromium } = require("playwright"),
     const p = await ctx.newPage();
     await p.goto("http://127.0.0.1:" + server.address().port);
     await p.waitForTimeout(1200);
+    assert.equal(await p.frameLocator("iframe").locator("video").count(), 2);
     const data = await sw.evaluate(() => chrome.storage.session.get(null));
     const k = Object.keys(data).find((k) => data[k]?.items?.length),
       rows = data[k]?.items || [];
