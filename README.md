@@ -1,19 +1,19 @@
-# Video Stream Downloader 1.1
+# Video Stream Downloader 1.2
 
 Tiện ích Chrome Manifest V3 có giao diện tiếng Việt, giúp tìm video và phụ đề rời trong tab đang phát mà không cần mở F12. Bạn chọn nguồn và bấm tải. Ứng dụng Windows đi kèm có thể ghép các luồng HLS/DASH được hỗ trợ thành MP4.
 
 ## Chọn bản tải
 
-Chọn một gói 1.1. Nếu đang dùng 1.0, đóng Companion, sao lưu thư mục cũ, thay thư mục `extension` tại đường dẫn cũ rồi nhấn **Tải lại** ở `chrome://extensions/`. Nếu đổi đường dẫn hoặc ID, hãy đăng ký lại Companion.
+Chọn một gói 1.2. Nếu đang dùng 1.0 hoặc 1.1, đóng Companion, sao lưu thư mục cũ, thay thư mục `extension` tại đường dẫn cũ rồi nhấn **Tải lại** ở `chrome://extensions/`. Nếu đổi đường dẫn hoặc ID, hãy đăng ký lại Companion.
 
 | Gói | Khi nào nên dùng |
 | --- | --- |
-| `VideoStreamDownloader-1.1-Chrome.zip` | Tải video trực tiếp, lưu VTT/SRT, xem chất lượng HLS/DASH trên Chrome. |
-| `VideoStreamDownloader-1.1-Full-Win64.zip` | Windows 10/11 x64. Có cả tiện ích và Companion để tải và ghép luồng HLS/DASH thành MP4. |
+| `VideoStreamDownloader-1.2-Chrome.zip` | Tải video trực tiếp, lưu VTT/SRT, xem chất lượng HLS/DASH trên Chrome. |
+| `VideoStreamDownloader-1.2-Full-Win64.zip` | Windows 10/11 x64. Có cả tiện ích và Companion để tải và ghép luồng HLS/DASH thành MP4. |
 
 Các liên kết **Source code** do GitHub tạo chỉ chứa mã nguồn. Nếu clone repo, bạn có thể nạp ngay thư mục `extension`. Phần Windows cần bản Full hoặc tự đóng gói theo hướng dẫn cuối trang.
 
-> Chỉ dùng với nội dung bạn được phép lưu. Phiên bản 1.1 chưa ký số và chưa kiểm thử toàn bộ trên Windows thật. Không hỗ trợ DRM hoặc truyền hình trực tiếp.
+> Chỉ dùng với nội dung bạn được phép lưu. Phiên bản 1.2 chưa ký số và chưa kiểm thử toàn bộ trên Windows thật. Không hỗ trợ DRM hoặc truyền hình trực tiếp.
 
 ## Cài đặt
 
@@ -25,6 +25,27 @@ Các liên kết **Source code** do GitHub tạo chỉ chứa mã nguồn. Nếu
 6. Để tải HLS/DASH, dùng gói Full. Sao chép ID 32 chữ cái của tiện ích tại chrome://extensions/. Nhấp đúp **Windows/Companion.exe**, dán ID và bấm OK. Không cần cài Python, FFmpeg hay dùng dòng lệnh. Tệp EXE chưa ký số. Nếu Windows chặn, hãy kiểm tra nguồn và chữ ký theo chính sách máy, không tắt bảo vệ.
 7. Trong tiện ích, mở Cài đặt → Kiểm tra Companion. Chọn Phân tích trên nguồn HLS/DASH, chọn chất lượng rồi bấm Tải MP4 qua Companion. Chọn tên MP4 mới trong cửa sổ Windows. Giữ Chrome và Companion mở đến khi hoàn tất. Có thể đóng popup. Hãy đóng cửa sổ Companion khi muốn chuyển sang tác vụ khác.
 8. Di chuyển thư mục hoặc đổi ID thì đăng ký lại. Để gỡ, mở Companion.exe, nhập REMOVE, gỡ tiện ích trong Chrome rồi xóa thư mục. Đăng ký chỉ dùng tài khoản Windows hiện tại (HKCU Software/Google/Chrome/NativeMessagingHosts/com.vsd.downloader). Lịch sử Companion lưu tối đa 20 tên tệp và kết quả trong HKCU Software/VSD/Downloads.
+
+## Kiểm tra khi video phát nhưng danh sách trống
+
+1. Trong Chrome, bấm biểu tượng mảnh ghép → dấu ba chấm bên cạnh Video Stream Downloader → Quản lý tiện ích. Đảm bảo đang bật đúng bản 1.2.0. Kiểm tra Quyền truy cập trang web. Quyền bị giới hạn có thể bỏ sót iframe và CDN. Chỉ cấp quyền cho các trang bạn tin tưởng.
+2. Quay lại tab phim. Mở tiện ích, kiểm tra trạng thái Đang theo dõi rồi bấm **Chẩn đoán** ở chân cửa sổ.
+3. Bấm **Đo và tải lại**. Thao tác này làm mới tab bỏ qua bộ nhớ đệm của trình duyệt và có thể làm mất vị trí phát. Nếu trang yêu cầu xác minh, làm theo hướng dẫn của trang. Bấm phát, chờ 15–30 giây và bật phụ đề nếu có.
+4. Mở lại tiện ích trên chính tab đó → **Chẩn đoán** → **Cập nhật**. Bấm **Sao chép báo cáo** để lấy JSON. Bấm **Trở lại** để phân tích nguồn, hoặc **Dừng và xóa báo cáo** để xóa số liệu. Không cần F12.
+5. Nút **Quét lại** đọc lại danh sách đã quan sát. Nó không thể dựng lại lưu lượng đã xảy ra trước khi cài tiện ích.
+
+| Kết quả | Cách hiểu |
+| --- | --- |
+| Không có phản hồi từ worker | Tải lại tiện ích tại chrome://extensions/ và thử lại. |
+| Quyền trang chưa rõ hoặc quyền mọi trang là Không | Kiểm tra Chi tiết tiện ích. Không thể kiểm tra trực tiếp từng CDN mà Chrome không cho quan sát. |
+| Yêu cầu và phản hồi đều bằng 0 | Chưa có sự kiện quan sát được trong đợt đo. Chưa đủ dữ liệu để kết luận nguyên nhân. |
+| Có phản hồi, không có dấu hiệu media | Kiểm tra số lượng trong iframe và các mục bị lọc. Không kết luận DRM. |
+| Có media chưa rõ | Chrome báo loại media nhưng thiếu định dạng nhận diện được. Không tự suy đoán từ dữ liệu nhị phân. |
+| Thiếu IP | Số này bao gồm cả tài nguyên không phải video. Nguồn chưa xác minh sẽ bị khóa tải cho tới khi có phản hồi hợp lệ. |
+| Có dấu hiệu HLS/DASH | Đây là phân loại từ tên tệp hoặc MIME. Bấm Phân tích để kiểm tra nội dung manifest. |
+| HTTP 401/403 | Có yêu cầu bị từ chối, có thể là tài nguyên khác. Không chứng minh video có bảo vệ. |
+
+Bảng đo một tab trong tối đa 10 phút kể cả lúc popup đóng. Dữ liệu chỉ gồm bộ đếm, thời điểm, 12 sự kiện gần nhất theo loại, mã HTTP, frame và nhóm MIME. Báo cáo không kèm URL, IP, cookie hay header xác thực. Sự kiện không có tab được đếm riêng trên toàn worker và không gán vào tab phim. Nút đo mới thay thế lần trước. Dữ liệu chỉ giữ trong phiên, tự dọn sau khi đóng tab hoặc đến đợt dọn sau 20 phút. Danh sách tải thông thường có vòng đời riêng.
 
 ## Theo dõi tải
 
@@ -67,6 +88,7 @@ Bản này dùng worker.js cho sự kiện và bộ nhớ phiên, analysis.js ch
 | --- | --- |
 | [extension/manifest.json](extension/manifest.json) | Khai báo quyền Chrome và các thành phần Manifest V3. |
 | [extension/downloads.js](extension/downloads.js), [shared.js](extension/shared.js) | Theo dõi tác vụ, chuyển trạng thái và xử lý mã lỗi. |
+| [diagnostics.js](extension/diagnostics.js), [panel.js](extension/panel.js) | Đếm sự kiện, kiểm tra quyền, bộ nhớ và đường truyền thông báo. |
 | [extension/worker.js](extension/worker.js) | Theo dõi phản hồi mạng, gộp nguồn theo tab và kết nối Native Messaging. |
 | [extension/analysis.js](extension/analysis.js) | Đọc HLS, DASH, kiểm tra dấu hiệu mã hóa và chuyển WebVTT sang SRT. |
 | [extension/ui.js](extension/ui.js), [index.html](extension/index.html), [style.css](extension/style.css) | Cửa sổ danh sách nguồn, bộ lọc, cài đặt và tiến trình tải. |

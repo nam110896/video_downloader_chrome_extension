@@ -26,6 +26,8 @@ const chrome = {
   downloads: { onChanged: event, onErased: event },
   alarms: { onAlarm: event },
   webRequest: {
+    onBeforeRequest: event,
+    onErrorOccurred: event,
     onResponseStarted: {
       addListener(f) {
         handler = f;

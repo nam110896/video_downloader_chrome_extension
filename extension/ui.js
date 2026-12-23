@@ -140,6 +140,15 @@ function card(x) {
   const row = add(a, "div");
   row.className = "row";
   const busy = active(job?.state);
+  if (x.unverified) {
+    btn(row, "Tải xuống", () => {}, true).disabled = true;
+    add(
+      a,
+      "p",
+      "Thiếu IP phản hồi. Mở Chẩn đoán → Đo và tải lại để kiểm tra lại.",
+    ).className = "error";
+    return;
+  }
   const retry = ["cancelled", "failed"].includes(job?.state);
   const start = async (options = {}) => {
     await request("download", x, { title: tab.title, ...options });
@@ -305,6 +314,7 @@ async function sync() {
 async function init() {
   [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   key = "tab" + tab.id;
+  setupPanel();
   for (const [id, value] of Object.entries(
     await L.get({ enabled: true, ttl: 60, limit: 200 }),
   )) {
@@ -346,6 +356,10 @@ async function init() {
   let timer;
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== "session") return;
+    if (changes[key] && !$("list").hidden) {
+      clearTimeout(timer);
+      timer = setTimeout(() => reload().catch(fail), 180);
+    }
     for (const x of items) {
       const j = changes["job:" + x.id]?.newValue;
       if (!j) continue;

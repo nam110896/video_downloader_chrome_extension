@@ -87,6 +87,9 @@ const { chromium } = require("playwright"),
         await page.locator("#settings").click();
       }
     }
+    await page.locator("#diagnostics").click();
+    await page.getByText(/Worker không phản hồi/).waitFor({ timeout: 3000 });
+    await page.locator("#diagnostics").click();
     await page.selectOption("#filter", "sub");
     assert.equal(await page.locator("article").count(), 1);
     await page.locator("#clear").click();

@@ -25,3 +25,10 @@ Không tìm thấy nhu cầu thêm debugger, chèn mã trang hay gửi dữ li�
 - Kiểm thử cục bộ đạt với từng nhóm phân loại, lưu phiên, phục hồi, hủy, thử lại, chặn tệp rỗng, DRM, lỗi mạng và điều hướng. Popup thử ở 380/420/440 px, chuỗi dài và ký tự HTML. FFprobe đọc cả hình và đường âm thanh im lặng trên hai mẫu HLS và DASH dài khoảng 3 giây. Chưa kiểm chứng đồng bộ lời thoại của phim dài.
 - GitHub Actions chạy bài tích hợp trên Chromium. Bản sao tạm dùng địa chỉ loopback và tắt hộp thoại chọn tệp để kiểm tra tải tự động. Không thay đổi các giới hạn này trong bản phát hành. Đối chiếu từng lần chạy trong mục Actions, gồm cả bài ping Windows. Mẫu giả lập không kiểm chứng trang phim cụ thể.
 - Chưa thử thủ công quy trình đăng ký qua giao diện Windows, tương tác Chrome với cửa sổ Save As, lớp bảo vệ trang hoặc các mức thu phóng Windows. Sau khi chuyển trang, theo dõi tại lịch sử Chrome hoặc cửa sổ Companion. Chưa hỗ trợ DASH nhiều Period, HLS live và giải mã nội dung.
+
+## 1.2 • Điều tra lỗi không thấy video
+
+- Listener đăng ký đồng bộ ở cấp worker. Bổ sung onBeforeRequest và onErrorOccurred để đối chiếu với onResponseStarted. Việc kiểm tra hasListener chỉ cho biết trạng thái hiện tại. Đợt đo chủ động bắt đầu trước khi tải lại.
+- V1.1 đã nhận MP4 qua MIME khi tên không đuôi và xử lý request con có frameId. Nó bỏ qua nội dung phản hồi của chính tài liệu iframe, lọc nhầm IPv6 bắt đầu 2001 và loại im lặng mọi phản hồi thiếu IP. Tái hiện bằng sự kiện mẫu. Đã sửa nhận diện, giữ chặn địa chỉ nội bộ và không cho tải nguồn chưa xác minh.
+- TabId âm không được gán cho trang. Đo riêng lỗi bộ nhớ, kiểm tra quyền và trao đổi popup với worker. Tự cập nhật khi nguồn của tab thay đổi. Không thêm quyền hoặc sửa trang phát.
+- Trang thử nghiệm trả HTTP 403 và hiển thị bước xác minh người thật trước trình phát. Chưa xác nhận được nguyên nhân trên máy người dùng. Không có bằng chứng xác định giao thức hay DRM trên trang đó.

@@ -14,7 +14,9 @@ const mimeMap = {
 };
 function publicIP(ip = "") {
   if (ip.includes(":"))
-    return /^[23][\da-f]{3}:/i.test(ip) && !/^200[12]:/i.test(ip);
+    return (
+      /^[23][\da-f]{3}:/i.test(ip) && !/^2002:|^2001:(?:0*:|0*db8:)/i.test(ip)
+    );
   const [a, b] = ip.split(".").map(Number);
   return (
     a > 0 &&
@@ -40,12 +42,16 @@ async function fingerprint(url) {
 }
 const pending = new Map();
 let queue = Promise.resolve();
+importScripts("diagnostics.js");
 function warn(code) {
   console.warn(code);
 }
 function serialize(fn) {
   const result = queue.then(fn);
-  queue = result.catch(() => warn("ERR_STORAGE_FAILED"));
+  queue = result.catch(() => {
+    storageFailure();
+    warn("ERR_STORAGE_FAILED");
+  });
   return result;
 }
 function badge(id, count) {
@@ -108,6 +114,7 @@ function flush(id) {
     try {
       await S.set({ [key]: value });
     } catch {
+      storageFailure();
       const all = await S.get(null);
       const oldest = Object.keys(all)
         .filter((k) => /^tab\d+$/.test(k) && k !== key)
@@ -136,36 +143,31 @@ function batchFor(id) {
 }
 function detect(d) {
   const id = d.tabId;
-  if (id < 0) return;
-  if (d.type === "main_frame") {
-    clearTab(id);
-    return;
-  }
-  if (
-    d.statusCode < 200 ||
-    d.statusCode >= 300 ||
-    !publicIP(d.ip) ||
-    d.url.length > 16384
-  )
-    return;
+  if (id < 0) return "noTab";
+  if (d.type === "main_frame") clearTab(id);
+  if (d.statusCode < 200 || d.statusCode >= 300) return "http";
+  if (d.url.length > 16384) return "invalid";
   const u = new URL(d.url);
   if (
     !["http:", "https:"].includes(u.protocol) ||
     u.username ||
     u.password ||
-    u.hostname.endsWith(".local")
+    u.hostname.endsWith(".local") ||
+    /(^|\.)localhost$/i.test(u.hostname)
   )
-    return;
+    return "unsafe";
+  if (d.ip && !publicIP(d.ip)) return "privateIP";
+  if (!d.ip && (/^[\d.]+$/.test(u.hostname) || u.hostname.startsWith("[")))
+    return "unsafe";
   if (d.type === "sub_frame") {
     const b = batchFor(id);
     if (Object.keys(b.frames).length < 60) b.frames[d.frameId] = u.origin;
-    return;
   }
   const header = (n) =>
     d.responseHeaders?.find((h) => h.name.toLowerCase() === n)?.value || "";
   const mime = header("content-type").split(";")[0].trim().toLowerCase();
   const p = u.pathname.toLowerCase();
-  if (mime === "text/html") return;
+  if (mime === "text/html") return "html";
   const audio =
     /\.(m4a|cmfa|aac)$/.test(p) || /^audio\/(?!.*mpegurl)/.test(mime);
   if (
@@ -180,7 +182,7 @@ function detect(d) {
       b.segments.add(
         [d.frameId, u.host, audio ? "audio" : "segment"].join("|"),
       );
-    return;
+    return audio ? "audio" : "segment";
   }
   const ext = p.match(/\.(mp4|mov|m4v|webm|m3u8|mpd|vtt|webvtt|srt)$/)?.[1];
   const type =
@@ -193,12 +195,13 @@ function detect(d) {
       "application/webvtt": "vtt",
     }[mime] ||
     ext;
-  if (!type) return;
+  if (!type) return d.type === "media" ? "unknown" : "other";
   const size =
     Number(header("content-range").split("/")[1] || header("content-length")) ||
     0;
   const item = {
     url: d.url,
+    unverified: !d.ip,
     domain: u.host,
     type,
     mime,
@@ -210,20 +213,26 @@ function detect(d) {
       /(?:^|[\/._?&=-])(vi|vie|vietnamese)(?:[\/._?&=-]|$)/i.test(u.href),
   };
   const b = batchFor(id);
-  if (b.items.size < 200) b.items.set(identity(item), item);
+  if (b.items.size >= 200 && !b.items.has(identity(item))) return "full";
+  b.items.set(identity(item), item);
+  return type;
 }
-chrome.webRequest.onResponseStarted.addListener(
-  (d) => {
-    try {
-      detect(d);
-    } catch {
-      warn("ERR_INVALID_MEDIA_URL");
-    }
-  },
-  { urls: ["http://*/*", "https://*/*"] },
-  ["responseHeaders"],
-);
-chrome.tabs.onRemoved.addListener((id) => clearTab(id, true));
+function onResponse(d) {
+  let reason = "invalid";
+  try {
+    reason = detect(d);
+  } catch {
+    warn("ERR_INVALID_MEDIA_URL");
+  }
+  reportResponse(d, reason);
+}
+chrome.webRequest.onResponseStarted.addListener(onResponse, urls, [
+  "responseHeaders",
+]);
+chrome.tabs.onRemoved.addListener((id) => {
+  expireTrace(id);
+  clearTab(id, true);
+});
 function alarm() {
   chrome.alarms
     .create("clean", { periodInMinutes: 5 })
@@ -233,6 +242,7 @@ chrome.runtime.onInstalled.addListener(alarm);
 chrome.runtime.onStartup.addListener(alarm);
 chrome.alarms.onAlarm.addListener(() =>
   serialize(async () => {
+    expireTrace();
     const { ttl } = await L.get({ ttl: 60 });
     for (const [k, v] of Object.entries(await S.get(null))) {
       if (/^tab\d+$/.test(k) && Date.now() - v.time > ttl * 60000) {

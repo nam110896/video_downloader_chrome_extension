@@ -253,3 +253,44 @@ footer {
   max-width: 275px;
   margin: 8px auto;
 }
+#panel {
+  overflow-y: auto;
+  min-height: 0;
+  padding: 0 14px 12px;
+  scrollbar-width: thin;
+}
+#metrics {
+  background: var(--card);
+  border-radius: 12px;
+  padding: 5px 10px;
+}
+#metrics div {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+}
+#metrics strong {
+  color: var(--accent);
+  flex: none;
+}
+#diagStatus {
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--ink);
+}
+#hints {
+  color: var(--err);
+}
+#panel details {
+  margin-top: 10px;
+}
+#recent p {
+  overflow-wrap: anywhere;
+}
+#diagnostics {
+  color: var(--accent);
+  background: var(--tag);
+}

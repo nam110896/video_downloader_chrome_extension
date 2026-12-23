@@ -32,7 +32,7 @@
         ⚙
       </button>
     </header>
-    <nav aria-label="Nguồn video">
+    <nav id="toolbar" aria-label="Nguồn video">
       <button id="refresh" class="primary">Quét lại</button>
       <select id="filter" aria-label="Lọc nguồn">
         <option value="">Tất cả</option>
@@ -76,9 +76,34 @@
     <main id="list" aria-label="Danh sách nguồn">
       <p>Đang đọc danh sách…</p>
     </main>
-    <footer><span id="count"></span><span id="version"></span></footer>
+    <section id="panel" hidden aria-label="Chẩn đoán">
+      <div class="row">
+        <button id="measure" class="primary">Đo và tải lại</button
+        ><button id="updateReport">Cập nhật</button
+        ><button id="copyReport">Sao chép báo cáo</button>
+      </div>
+      <p id="diagStatus" role="status">Đang kiểm tra…</p>
+      <p id="hints"></p>
+      <div id="metrics"></div>
+      <details>
+        <summary>Phản hồi gần đây · tối đa 12 mục</summary>
+        <div id="recent"></div>
+      </details>
+      <p>
+        Đo trong 10 phút trên tab này, kể cả khi đóng popup. Số liệu tính theo
+        sự kiện, không phải số phim. Bộ lọc cũng loại HTML và tài nguyên khác.
+        Quyền tổng quát không xác nhận từng CDN.
+      </p>
+      <button id="resetReport">Dừng và xóa báo cáo</button>
+    </section>
+    <footer>
+      <button id="diagnostics" aria-controls="panel" aria-expanded="false">
+        Chẩn đoán</button
+      ><span id="count"></span><span id="version"></span>
+    </footer>
     <script src="shared.js"></script>
     <script src="analysis.js"></script>
+    <script src="panel.js"></script>
     <script src="ui.js"></script>
   </body>
 </html>

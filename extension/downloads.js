@@ -206,6 +206,8 @@ async function analyze(x, tab, parsed) {
 async function handle(m) {
   if (!Number.isInteger(m?.tab) || m.tab < 0)
     throw Error("ERR_INVALID_MEDIA_URL");
+  if (["traceStart", "traceClear", "diagnose"].includes(m.action))
+    return diagnostic(m);
   if (m.action === "ping") {
     try {
       if (
@@ -219,6 +221,7 @@ async function handle(m) {
   }
   if (m.action === "clear") return clearTab(m.tab);
   if (m.action === "disable") {
+    expireTrace(null);
     for (const id of pending.keys()) clearTab(id);
     for (const k of Object.keys(await S.get(null)))
       if (/^tab\d+$/.test(k)) await clearTab(+k.slice(3));
@@ -238,6 +241,8 @@ async function handle(m) {
   }
   const x = (await jobFor(k))?.items.find((i) => i.id === m.id);
   if (!x || !x.id || !/^https?:\/\//.test(x.url))
+    throw Error("ERR_INVALID_MEDIA_URL");
+  if (x.unverified && m.action !== "cancel")
     throw Error("ERR_INVALID_MEDIA_URL");
   if (m.action === "analyze" && stream(x))
     return analyze(x, m.tab, x.type === "dash" ? m.parsed : null);

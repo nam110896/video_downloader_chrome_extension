@@ -8,10 +8,17 @@ let data = {},
   download,
   changed,
   removed;
-const event = { addListener() {} },
+const event = {
+    addListener() {},
+    hasListener() {
+      return true;
+    },
+  },
   store = {
     async get(k) {
-      return typeof k === "object" && k ? k : structuredClone(data);
+      return typeof k === "object" && k && !Array.isArray(k)
+        ? k
+        : structuredClone(data);
     },
     async set(x) {
       Object.assign(data, x);
@@ -35,7 +42,9 @@ const chrome = {
     id: "local",
     getURL: (n) => n,
   },
+  permissions: { contains: async () => true },
   tabs: {
+    get: async () => ({ url: "https://site.example.org/secret" }),
     onRemoved: {
       addListener(f) {
         removed = f;
@@ -61,7 +70,12 @@ const chrome = {
     },
   },
   webRequest: {
+    onBeforeRequest: event,
+    onErrorOccurred: event,
     onResponseStarted: {
+      hasListener(fn) {
+        return fn === handler;
+      },
       addListener(fn) {
         handler = fn;
       },
@@ -159,6 +173,42 @@ function boot() {
   send("home", "main_frame");
   await vm.runInContext("flushAll()", ctx);
   assert.equal(data.tab5, undefined);
+  const first = await msg("traceStart");
+  assert.equal(first.data.registered, true);
+  assert.equal(first.data.storage, true);
+  vm.runInContext("beforeRequest({tabId:5})", ctx);
+  send("movie?auth=SECRET", "sub_frame", "video/mp4");
+  send("movie2", "media", "video/mp4", "2001:4860:4860::8888");
+  send("unknown", "media", "application/octet-stream");
+  send("missing", "media", "video/mp4", "");
+  send("deny.mp4", "media", "video/mp4", "10.0.0.1");
+  send("playlist", "xmlhttprequest", "application/vnd.apple.mpegurl");
+  send("map", "xmlhttprequest", "application/dash+xml");
+  const report = (await msg("diagnose")).data;
+  assert.equal(report.sources, 5);
+  assert.equal(report.pendingIP, 1);
+  assert.equal(report.manifests, 2);
+  assert.equal(report.trace.counts.requests, 1);
+  assert.equal(report.trace.counts.responses, 7);
+  assert.equal(report.trace.counts.filtered, 2);
+  assert.equal(report.trace.counts.unknown, 1);
+  assert(!JSON.stringify(report).includes("SECRET"));
+  assert(!JSON.stringify(report).includes("example.org"));
+  const missing = data.tab5.items.find((x) => x.unverified);
+  assert.equal((await msg("download", missing.id)).ok, false);
+  await vm.runInContext("saveTrace()", ctx);
+  ctx = boot();
+  assert.equal((await msg("diagnose")).data.trace.counts.restarts, 1);
+  const save = store.set;
+  store.set = async () => {
+    throw Error("quota");
+  };
+  assert.equal((await msg("diagnose")).data.storage, false);
+  store.set = save;
+  assert.equal((await msg("traceClear")).data.trace, null);
+  console.log(
+    "Diagnostics, IPv6, iframe response, missing IP, worker restore, redaction and storage failure OK",
+  );
   send("new.mp4");
   removed(5);
   await vm.runInContext("flushAll()", ctx);

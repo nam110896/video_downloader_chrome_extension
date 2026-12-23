@@ -19,6 +19,11 @@ const { chromium } = require("playwright"),
     /!publicIP\(d.ip\)/,
     "(!publicIP(d.ip)&&d.ip!=='127.0.0.1')",
   );
+  patch(
+    "worker.js",
+    /u.hostname.endsWith\("\.local"\) \|\|[\s\S]*?test\(u.hostname\)/,
+    'u.hostname.endsWith(".local")',
+  );
   patch("downloads.js", /saveAs:\s*true/, "saveAs:false");
   const mp4 = require("child_process").execFileSync("ffmpeg", [
     "-loglevel",
@@ -123,6 +128,39 @@ const { chromium } = require("playwright"),
     }
     let ui = await popup();
     assert.equal(await ui.locator("article").count(), 5);
+    await ui.locator("#diagnostics").click();
+    await ui.locator("#measure").click();
+    await ui.waitForFunction(() => lastReport?.active === true);
+    await p.waitForTimeout(1500);
+    await ui.locator("#updateReport").click();
+    await ui.waitForFunction(
+      () => lastReport?.trace?.counts?.hls > 0,
+      {},
+      { timeout: 5000 },
+    );
+    const report = await ui.evaluate(() => lastReport);
+    assert(
+      report.messaging &&
+        report.before &&
+        report.registered &&
+        report.storage &&
+        report.network,
+    );
+    assert(
+      report.trace.counts.requests >= 8 &&
+        report.trace.counts.inFrame >= 5 &&
+        report.trace.counts.dash >= 1 &&
+        report.trace.counts.segment >= 2,
+    );
+    assert.equal(report.manifests, 2);
+    assert(!JSON.stringify(report).includes("localhost"));
+    console.log("Live dashboard OK", report.trace.counts);
+    await ui.locator("#diagnostics").click();
+    await ui.waitForFunction(
+      () => !document.getElementById("diagnostics").disabled,
+    );
+    const refreshed = await ui.evaluate(() => items);
+    rows.splice(0, rows.length, ...refreshed);
     for (const [label, q] of [
       ["HLS", "720p"],
       ["DASH", "1080p"],
