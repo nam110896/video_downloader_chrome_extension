@@ -64,6 +64,7 @@ const { chromium } = require("playwright"),
         res.write(mp4);
         return;
       }
+      res.setHeader("Content-Length", mp4.length);
       return res.end(mp4);
     }
     if (p === "/a.m3u8")
@@ -194,7 +195,27 @@ const { chromium } = require("playwright"),
     const downloads = await sw.evaluate(() =>
       chrome.downloads.search({ state: "complete" }),
     );
-    assert(downloads.some((x) => x.fileSize === mp4.length));
+    const files = downloads.map((d) => ({
+      id: d.id,
+      bytes: d.bytesReceived,
+      size: d.fileSize,
+      mime: d.mime,
+      exists: d.exists,
+    }));
+    console.log("Completed fixture downloads", mp4.length, files);
+    const clip = downloads.find((d) => d.url.includes("/clip?"));
+    assert(clip && clip.fileSize === mp4.length);
+    const filesInProfile = fs
+      .readdirSync(dir + "/out")
+      .map((n) => path.join(dir, "out", n));
+    const paths = [clip.filename, ...filesInProfile].filter(
+      (f) => fs.existsSync(f) && fs.statSync(f).isFile(),
+    );
+    assert(
+      paths.some((f) => fs.readFileSync(f).equals(mp4)),
+      "MP4 bytes differ on disk",
+    );
+    console.log("MP4 exact bytes verified");
     assert.deepEqual(errors, []);
     console.log(
       "Extension, iframe, popup, HLS, DASH, MP4, SRT and cancellation OK",
