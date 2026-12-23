@@ -83,9 +83,12 @@ class Task(QThread):
             self.result='Lỗi nguồn hoặc ghi tệp. Hãy kiểm tra quyền ghi và phát lại video.'
 
 class Window(QWidget):
-    def __init__(self,job):
+    def __init__(self,job,dst=None):
         super().__init__()
         self.job=job
+        self.dst=dst
+        self.last_sent=None
+        self.last_time=0
         self.settings=QSettings('VSD','Downloads')
         self.setWindowTitle('Video Stream Downloader')
         self.resize(480,220)
@@ -106,8 +109,27 @@ class Window(QWidget):
         self.task.progress.connect(self.update_status)
         self.task.finished.connect(self.finished)
 
+    def publish(self,state,p=0):
+        if self.dst is None:
+            return
+        now=time.monotonic()
+        if self.last_sent==state and now-self.last_time<0.75:
+            return
+        self.last_sent=state
+        self.last_time=now
+        message=json.dumps(dict(state=state,progress=p)).encode()
+        try:
+            self.dst.write(struct.pack('<I',len(message))+message)
+            self.dst.flush()
+        except (OSError,ValueError):
+            self.dst=None
+
     def update_status(self,p,t):
         self.bar.setValue(p);self.label.setText(t)
+        if t=='Đang phân tích':
+            self.publish('analyzing')
+        elif p<100:
+            self.publish('merging' if p>=96 else 'downloading',p)
 
     def click(self):
         if self.task.isRunning():
@@ -118,6 +140,7 @@ class Window(QWidget):
         name,_=QFileDialog.getSaveFileName(self,'Lưu thành tệp mới',str(Path(self.settings.value('folder',str(Path.home())))/'Video.mp4'),'MP4 (*.mp4)')
         if not name:
             return
+        self.publish('queued')
         self.task.dest=Path(name)
         self.settings.setValue('folder',str(self.task.dest.parent))
         self.button.setText('Hủy')
@@ -126,6 +149,10 @@ class Window(QWidget):
 
     def finished(self):
         result=self.task.result
+        if result=='Hoàn tất':
+            self.publish('completed',100)
+        else:
+            self.publish('cancelled' if result=='Đã hủy' else 'failed')
         self.label.setText(result+' • Đóng cửa sổ để tải nguồn khác.')
         self.label.setWordWrap(True)
         self.button.setEnabled(True)
@@ -139,6 +166,8 @@ class Window(QWidget):
             event.ignore()
             self.label.setText('Đang hủy…')
         else:
+            if self.last_sent not in ('completed','failed','cancelled'):
+                self.publish('cancelled')
             event.accept()
 
 def main():
@@ -154,11 +183,11 @@ def main():
     src,dst=streams()
     job=receive(src)
     tool('ffmpeg');tool('ffprobe')
-    payload=b'{"ok":true}'
+    payload=b'{"ok":true,"progress":true}'
     dst.write(struct.pack('<I',len(payload))+payload);dst.flush()
     if job['action']=='ping':
         return 0
-    window=Window(job)
+    window=Window(job,dst)
     window.show();window.raise_()
     return app.exec()
 

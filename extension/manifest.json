@@ -11,10 +11,7 @@
     "alarms",
     "nativeMessaging"
   ],
-  "host_permissions": [
-    "http://*/*",
-    "https://*/*"
-  ],
+  "host_permissions": ["http://*/*", "https://*/*"],
   "background": {
     "service_worker": "worker.js"
   },

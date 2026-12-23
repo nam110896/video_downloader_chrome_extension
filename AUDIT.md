@@ -17,3 +17,11 @@
 | P3 | index.html và style.css | Thiếu nhãn và trạng thái focus. | Nút HTML, nhãn, thông báo live, tương phản sáng/tối. |
 
 Không tìm thấy nhu cầu thêm debugger, chèn mã trang hay gửi dữ liệu cho bên thứ ba. URL nguồn cần cho thao tác tải vẫn có thể chứa query ký tạm trong storage.session. Không đưa URL vào log hoặc lịch sử riêng. Không thể xác nhận vắng mọi lỗ hổng phụ thuộc chỉ bằng đọc mã.
+
+## Kết quả và cách đối chiếu
+
+- Đo v1.0 và v1.1 cùng tiến trình thử Node 24, mỗi lượt bắn 1.000 sự kiện HTTP 206 giống nhau rồi buộc ghi hết hàng đợi. Cả hai còn một nguồn. Bản cũ gọi storage.session.set 1.000 lần, bản mới gọi 1 lần. Thời gian một lượt lần lượt là 34,6 ms và 12,5 ms trong môi trường mô phỏng. Không suy rộng sang CPU, RAM hay tốc độ mạng thực.
+- JavaScript dùng ESLint, Prettier, không thêm mã bên thứ ba vào tiện ích. npm audit ban đầu cảnh báo jsdom/parse5 của bộ test. Sau nâng jsdom, không còn cảnh báo npm tại thời điểm kiểm tra. Đây không phải kết quả quét toàn bộ Python, FFmpeg hoặc Qt.
+- Kiểm thử cục bộ đạt với từng nhóm phân loại, lưu phiên, phục hồi, hủy, thử lại, chặn tệp rỗng, DRM, lỗi mạng và điều hướng. Popup thử ở 380/420/440 px, chuỗi dài và ký tự HTML. FFprobe đọc cả hình và đường âm thanh im lặng trên hai mẫu HLS và DASH dài khoảng 3 giây. Chưa kiểm chứng đồng bộ lời thoại của phim dài.
+- GitHub Actions chạy bài tích hợp trên Chromium. Bản sao tạm dùng địa chỉ loopback và tắt hộp thoại chọn tệp để kiểm tra tải tự động. Không thay đổi các giới hạn này trong bản phát hành. Đối chiếu từng lần chạy trong mục Actions, gồm cả bài ping Windows. Mẫu giả lập không kiểm chứng trang phim cụ thể.
+- Chưa thử thủ công quy trình đăng ký qua giao diện Windows, tương tác Chrome với cửa sổ Save As, lớp bảo vệ trang hoặc các mức thu phóng Windows. Sau khi chuyển trang, theo dõi tại lịch sử Chrome hoặc cửa sổ Companion. Chưa hỗ trợ DASH nhiều Period, HLS live và giải mã nội dung.

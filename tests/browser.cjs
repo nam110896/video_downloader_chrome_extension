@@ -1,79 +1,170 @@
-const {chromium}=require('playwright'),fs=require('fs'),path=require('path'),http=require('http'),assert=require('assert')
-;(async()=>{
-const dir=fs.mkdtempSync(path.join(require('os').tmpdir(),'vsd-')),ext=dir+'/ext'
-fs.cpSync(path.resolve(__dirname,'../extension'),ext,{recursive:true})
-// Isolated test copy only. Permit the loopback fixture and suppress the OS save dialog.
-function patch(file,re,replace){
- const p=ext+'/'+file,s=fs.readFileSync(p,'utf8')
- assert(re.test(s));fs.writeFileSync(p,s.replace(re,replace))
-}
-patch('worker.js',/!publicIP\(d.ip\)/,"(!publicIP(d.ip)&&d.ip!=='127.0.0.1')")
-patch('downloads.js',/saveAs:\s*true/,'saveAs:false')
-const mp4=require('child_process').execFileSync('ffmpeg',['-loglevel','error','-f','lavfi','-i','color=s=64x64:d=1','-movflags','frag_keyframe+empty_moov','-f','mp4','-'])
-const server=http.createServer((req,res)=>{
- const p=req.url
- if(p==='/')return res.end('<iframe src="http://localhost:'+server.address().port+'/player"></iframe>')
- if(p==='/player')return res.end('<script>for(const f of ["clip?x=1","clip?x=1","vi.vtt","a.m3u8","b.mpd","seg.ts","1.m4s","slow.mp4"])fetch("/"+f)</script>')
- if(p.startsWith('/clip')||p==='/slow.mp4'){
- res.setHeader('Content-Type','video/mp4')
- if(p==='/slow.mp4'&&!req.headers.range&&req.headers['sec-fetch-dest']!=='empty'){
- res.write(mp4);return
- }
- if(p==='/slow.mp4'&&!req.headers.range){res.write(mp4);return}
- return res.end(mp4)}
- if(p==='/a.m3u8')return res.end('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1200000,RESOLUTION=1280x720\nlow.m3u8')
- if(p==='/b.mpd')return res.end('<MPD><Period><AdaptationSet contentType="video"><SegmentTemplate initialization="i.mp4" media="$Number$.m4s" duration="1"/><Representation id="7" height="1080"/></AdaptationSet></Period></MPD>')
- if(p==='/vi.vtt')return res.end('WEBVTT\n\n00:00.012 --> 00:01.345\nThử nghiệm')
- res.end('ok')
-})
-await new Promise(r=>server.listen(0,'127.0.0.1',r))
-let ctx
-try{
-ctx=await chromium.launchPersistentContext(dir+'/profile',{channel:'chromium',executablePath:process.env.CHROMIUM||undefined,headless:true,acceptDownloads:true,downloadsPath:dir+'/out',args:['--no-sandbox','--disable-extensions-except='+ext,'--load-extension='+ext]})
-const sw=ctx.serviceWorkers()[0]||await ctx.waitForEvent('serviceworker',{timeout:12000})
-const p=await ctx.newPage()
-await p.goto('http://127.0.0.1:'+server.address().port)
-await p.waitForTimeout(1200)
-const data=await sw.evaluate(()=>chrome.storage.session.get(null))
-const k=Object.keys(data).find(k=>data[k]?.items?.length),rows=data[k]?.items||[]
-console.log(rows.map(x=>x.type))
-assert.deepEqual(rows.map(x=>x.type).sort(),['dash','hls','mp4','mp4','vtt'])
-assert(rows.every(x=>x.frame>0)&&rows.some(x=>x.vi))
-const errors=[]
-async function popup(){
- const ui=await ctx.newPage()
- ui.on('pageerror',e=>errors.push(e.message))
- await ui.goto(sw.url().replace('worker.js','index.html'))
- await ui.waitForFunction(()=>document.querySelector('#version').textContent)
- await ui.evaluate(async k=>{key=k;tab={id:+k.slice(3),title:'Demo'};await sync()},k)
- return ui
-}
-let ui=await popup()
-assert.equal(await ui.locator('article').count(),5)
-for(const [label,q] of [['HLS','720p'],['DASH','1080p']]){
- const card=ui.locator('article').filter({hasText:label})
- await card.getByText('Phân tích',{exact:true}).click()
- await card.locator('select').waitFor({timeout:4000})
- assert((await card.locator('select option').textContent()).includes(q))
-}
-const card=(text)=>ui.locator('article').filter({hasText:text})
-const status=async(name,state)=>{
- const id=rows.find(x=>x.url.includes(name)).id
- await ui.waitForFunction(async({id,state})=>(await chrome.storage.session.get('job:'+id))['job:'+id]?.state===state,{id,state},{timeout:10000})
-}
-await card('slow.mp4').getByText('Tải MP4').click()
-await status('slow.mp4','downloading')
-await ui.close()
-ui=await popup()
-await card('slow.mp4').getByText('Hủy tải').click()
-await status('slow.mp4','cancelled')
-await card('clip').getByText('Tải MP4').click()
-await status('clip','completed')
-await card('vi.vtt').getByText('Lưu SRT').click()
-await status('vi.vtt','completed')
-const downloads=await sw.evaluate(()=>chrome.downloads.search({state:'complete'}))
-assert(downloads.some(x=>x.fileSize===mp4.length))
-assert.deepEqual(errors,[])
-console.log('Extension, iframe, popup, HLS, DASH, MP4, SRT and cancellation OK')
-}finally{await ctx?.close();server.closeAllConnections();server.close();fs.rmSync(dir,{recursive:true,force:true})}
-})()
+const { chromium } = require("playwright"),
+  fs = require("fs"),
+  path = require("path"),
+  http = require("http"),
+  assert = require("assert");
+(async () => {
+  const dir = fs.mkdtempSync(path.join(require("os").tmpdir(), "vsd-")),
+    ext = dir + "/ext";
+  fs.cpSync(path.resolve(__dirname, "../extension"), ext, { recursive: true });
+  // Isolated test copy only. Permit the loopback fixture and suppress the OS save dialog.
+  function patch(file, re, replace) {
+    const p = ext + "/" + file,
+      s = fs.readFileSync(p, "utf8");
+    assert(re.test(s));
+    fs.writeFileSync(p, s.replace(re, replace));
+  }
+  patch(
+    "worker.js",
+    /!publicIP\(d.ip\)/,
+    "(!publicIP(d.ip)&&d.ip!=='127.0.0.1')",
+  );
+  patch("downloads.js", /saveAs:\s*true/, "saveAs:false");
+  const mp4 = require("child_process").execFileSync("ffmpeg", [
+    "-loglevel",
+    "error",
+    "-f",
+    "lavfi",
+    "-i",
+    "color=s=64x64:d=1",
+    "-movflags",
+    "frag_keyframe+empty_moov",
+    "-f",
+    "mp4",
+    "-",
+  ]);
+  const server = http.createServer((req, res) => {
+    const p = req.url;
+    if (p === "/")
+      return res.end(
+        '<iframe src="http://localhost:' +
+          server.address().port +
+          '/player"></iframe>',
+      );
+    if (p === "/player")
+      return res.end(
+        '<script>for(const f of ["clip?x=1","clip?x=1","vi.vtt","a.m3u8","b.mpd","seg.ts","1.m4s","slow.mp4"])fetch("/"+f)</script>',
+      );
+    if (p.startsWith("/clip") || p === "/slow.mp4") {
+      res.setHeader("Content-Type", "video/mp4");
+      if (
+        p === "/slow.mp4" &&
+        !req.headers.range &&
+        req.headers["sec-fetch-dest"] !== "empty"
+      ) {
+        res.write(mp4);
+        return;
+      }
+      if (p === "/slow.mp4" && !req.headers.range) {
+        res.write(mp4);
+        return;
+      }
+      return res.end(mp4);
+    }
+    if (p === "/a.m3u8")
+      return res.end(
+        "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1200000,RESOLUTION=1280x720\nlow.m3u8",
+      );
+    if (p === "/b.mpd")
+      return res.end(
+        '<MPD><Period><AdaptationSet contentType="video"><SegmentTemplate initialization="i.mp4" media="$Number$.m4s" duration="1"/><Representation id="7" height="1080"/></AdaptationSet></Period></MPD>',
+      );
+    if (p === "/vi.vtt")
+      return res.end("WEBVTT\n\n00:00.012 --> 00:01.345\nThử nghiệm");
+    res.end("ok");
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  let ctx;
+  try {
+    ctx = await chromium.launchPersistentContext(dir + "/profile", {
+      channel: "chromium",
+      executablePath: process.env.CHROMIUM || undefined,
+      headless: true,
+      acceptDownloads: true,
+      downloadsPath: dir + "/out",
+      args: [
+        "--no-sandbox",
+        "--disable-extensions-except=" + ext,
+        "--load-extension=" + ext,
+      ],
+    });
+    const sw =
+      ctx.serviceWorkers()[0] ||
+      (await ctx.waitForEvent("serviceworker", { timeout: 12000 }));
+    const p = await ctx.newPage();
+    await p.goto("http://127.0.0.1:" + server.address().port);
+    await p.waitForTimeout(1200);
+    const data = await sw.evaluate(() => chrome.storage.session.get(null));
+    const k = Object.keys(data).find((k) => data[k]?.items?.length),
+      rows = data[k]?.items || [];
+    console.log(rows.map((x) => x.type));
+    assert.deepEqual(rows.map((x) => x.type).sort(), [
+      "dash",
+      "hls",
+      "mp4",
+      "mp4",
+      "vtt",
+    ]);
+    assert(rows.every((x) => x.frame > 0) && rows.some((x) => x.vi));
+    const errors = [];
+    async function popup() {
+      const ui = await ctx.newPage();
+      ui.on("pageerror", (e) => errors.push(e.message));
+      await ui.goto(sw.url().replace("worker.js", "index.html"));
+      await ui.waitForFunction(
+        () => document.querySelector("#version").textContent,
+      );
+      await ui.evaluate(async (k) => {
+        key = k;
+        tab = { id: +k.slice(3), title: "Demo" };
+        await sync();
+      }, k);
+      return ui;
+    }
+    let ui = await popup();
+    assert.equal(await ui.locator("article").count(), 5);
+    for (const [label, q] of [
+      ["HLS", "720p"],
+      ["DASH", "1080p"],
+    ]) {
+      const card = ui.locator("article").filter({ hasText: label });
+      await card.getByText("Phân tích", { exact: true }).click();
+      await card.locator("select").waitFor({ timeout: 4000 });
+      assert((await card.locator("select option").textContent()).includes(q));
+    }
+    const card = (text) => ui.locator("article").filter({ hasText: text });
+    const status = async (name, state) => {
+      const id = rows.find((x) => x.url.includes(name)).id;
+      await ui.waitForFunction(
+        async ({ id, state }) =>
+          (await chrome.storage.session.get("job:" + id))["job:" + id]
+            ?.state === state,
+        { id, state },
+        { timeout: 10000 },
+      );
+    };
+    await card("slow.mp4").getByText("Tải MP4").click();
+    await status("slow.mp4", "downloading");
+    await ui.close();
+    ui = await popup();
+    await card("slow.mp4").getByText("Hủy tải").click();
+    await status("slow.mp4", "cancelled");
+    await card("clip").getByText("Tải MP4").click();
+    await status("clip", "completed");
+    await card("vi.vtt").getByText("Lưu SRT").click();
+    await status("vi.vtt", "completed");
+    const downloads = await sw.evaluate(() =>
+      chrome.downloads.search({ state: "complete" }),
+    );
+    assert(downloads.some((x) => x.fileSize === mp4.length));
+    assert.deepEqual(errors, []);
+    console.log(
+      "Extension, iframe, popup, HLS, DASH, MP4, SRT and cancellation OK",
+    );
+  } finally {
+    await ctx?.close();
+    server.closeAllConnections();
+    server.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+})();
