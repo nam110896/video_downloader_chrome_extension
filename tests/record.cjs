@@ -196,10 +196,23 @@ function check(file, width, height) {
     await until(["saved"]);
     const first = (await files())[0];
     check(first, 1280, 720);
+    // Playwright uses GUIDs without suffixes. Confirm the container before
+    // presenting the downloaded WebM as a local file to Companion.
+    assert.match(
+      run("ffprobe", [
+        "-v",
+        "error",
+        "-show_entries",
+        "format=format_name",
+        first,
+      ]).toString(),
+      /webm/,
+    );
+    fs.copyFileSync(first, tmp + "/verified.webm");
     run("python3", [
       "-c",
       "import sys;sys.path.insert(0,'companion');from engine import convert_recording,Path;convert_recording(Path(sys.argv[1]),Path(sys.argv[2]),lambda *_:None,lambda:False)",
-      first,
+      tmp + "/verified.webm",
       tmp + "/converted.mp4",
     ]);
     check(tmp + "/converted.mp4", 1280, 720);
@@ -210,7 +223,9 @@ function check(file, width, height) {
     assert.equal((await files()).length, 1);
     await start("element", 1080, 60);
     await wait(800);
-    assert.equal(await peak(), 0);
+    const elementPeak = await peak();
+    console.log("speaker during element", elementPeak);
+    assert.equal(elementPeak, 0);
     await ui.click("#stop");
     await until(["saved"]);
     check(
