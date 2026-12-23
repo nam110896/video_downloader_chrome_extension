@@ -1,0 +1,166 @@
+import json, os, re, struct, sys, time
+from pathlib import Path
+from urllib.parse import urlsplit
+from engine import save, Problem, tool
+from PySide6.QtCore import QThread, Signal, QSettings, Qt
+from PySide6.QtWidgets import (QApplication,QFileDialog,QInputDialog,QLabel,
+                               QMessageBox,QProgressBar,QPushButton,QVBoxLayout,QWidget)
+
+NAME='com.vsd.downloader'
+ROOT=Path(sys.executable if getattr(sys,'frozen',False) else __file__).resolve().parent
+CONFIG=ROOT/(NAME+'.json')
+
+def register():
+    import winreg
+    key='Software\\Google\\Chrome\\NativeMessagingHosts\\'+NAME
+    ext,ok=QInputDialog.getText(None,'Video Stream Downloader','Dán ID tiện ích từ chrome://extensions/ (32 chữ cái).\nNhập REMOVE để gỡ đăng ký.')
+    if not ok:
+        return
+    ext=ext.strip()
+    if ext=='REMOVE':
+        try:
+            winreg.DeleteKey(winreg.HKEY_CURRENT_USER,key)
+        except FileNotFoundError:
+            pass
+        CONFIG.unlink(missing_ok=True)
+        QMessageBox.information(None,'VSD','Đã gỡ đăng ký.')
+        return
+    if not re.fullmatch('[a-p]{32}',ext):
+        QMessageBox.warning(None,'VSD','ID không hợp lệ.')
+        return
+    exe=Path(sys.executable) if getattr(sys,'frozen',False) else ROOT/'Companion.exe'
+    if not exe.is_file():
+        raise Problem('Thiếu Companion.exe')
+    tool('ffmpeg');tool('ffprobe')
+    config=dict(name=NAME,path=str(exe),type='stdio',description='Video Stream Downloader',
+                allowed_origins=['chrome-extension://'+ext+'/'])
+    CONFIG.write_text(json.dumps(config),encoding='utf8')
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER,key) as k:
+        winreg.SetValueEx(k,'',0,winreg.REG_SZ,str(CONFIG))
+    QMessageBox.information(None,'VSD','Đăng ký thành công. Mở tiện ích và chọn Kiểm tra Companion.')
+
+def streams():
+    if os.name=='nt':
+        import ctypes,msvcrt
+        get=ctypes.windll.kernel32.GetStdHandle
+        get.restype=ctypes.c_void_p
+        def pipe(n,mode,flags):
+            fd=msvcrt.open_osfhandle(get(n),os.O_BINARY|flags)
+            return os.fdopen(fd,mode,buffering=0)
+        return pipe(-10,'rb',os.O_RDONLY),pipe(-11,'wb',os.O_WRONLY)
+    return sys.stdin.buffer,sys.stdout.buffer
+
+def receive(f):
+    n=struct.unpack('<I',f.read(4))[0]
+    if not 0<n<=32768:
+        raise ValueError()
+    data=bytearray()
+    while len(data)<n:
+        b=f.read(n-len(data))
+        if not b:
+            raise ValueError()
+        data.extend(b)
+    m=json.loads(data)
+    if m=={'action':'ping'}:
+        return m
+    if (not isinstance(m,dict) or set(m)!={'action','url','type','quality'} or
+        not all(isinstance(v,str) for v in m.values()) or m['action']!='download' or
+        m['type'] not in ('hls','dash') or len(m['quality'])>256 or
+        not re.fullmatch(r'https?://[!-~]{1,16376}',m['url']) or
+        not urlsplit(m['url']).hostname or '@' in urlsplit(m['url']).netloc):
+        raise ValueError()
+    return m
+
+class Task(QThread):
+    progress=Signal(int,str)
+    def run(self):
+        self.result='Hoàn tất'
+        try:
+            save(self.job,self.dest,self.progress.emit,self.isInterruptionRequested)
+        except Problem as e:
+            self.result=str(e)
+        except Exception:
+            self.result='Lỗi nguồn hoặc ghi tệp. Hãy kiểm tra quyền ghi và phát lại video.'
+
+class Window(QWidget):
+    def __init__(self,job):
+        super().__init__()
+        self.job=job
+        self.settings=QSettings('VSD','Downloads')
+        self.setWindowTitle('Video Stream Downloader')
+        self.resize(480,220)
+        box=QVBoxLayout(self)
+        self.info=QLabel()
+        self.info.setTextFormat(Qt.PlainText)
+        self.info.setText(job['type'].upper()+' • '+urlsplit(job['url']).hostname+' • ID '+job['quality'])
+        self.bar=QProgressBar()
+        self.label=QLabel('Chờ chọn nơi lưu')
+        self.button=QPushButton('Chọn nơi lưu và tải')
+        self.history=QPushButton('Lịch sử Companion')
+        for w in [self.info,self.bar,self.label,self.button,self.history]:
+            box.addWidget(w)
+        self.history.clicked.connect(lambda:QMessageBox.information(self,'Lịch sử',self.settings.value('history','Chưa có tác vụ')))
+        self.button.clicked.connect(self.click)
+        self.task=Task(self)
+        self.task.job=job
+        self.task.progress.connect(self.update_status)
+        self.task.finished.connect(self.finished)
+
+    def update_status(self,p,t):
+        self.bar.setValue(p);self.label.setText(t)
+
+    def click(self):
+        if self.task.isRunning():
+            self.task.requestInterruption()
+            self.button.setEnabled(False)
+            self.label.setText('Đang hủy…')
+            return
+        name,_=QFileDialog.getSaveFileName(self,'Lưu thành tệp mới',str(Path(self.settings.value('folder',str(Path.home())))/'Video.mp4'),'MP4 (*.mp4)')
+        if not name:
+            return
+        self.task.dest=Path(name)
+        self.settings.setValue('folder',str(self.task.dest.parent))
+        self.button.setText('Hủy')
+        self.update_status(0,'Đang phân tích')
+        self.task.start()
+
+    def finished(self):
+        result=self.task.result
+        self.label.setText(result+' • Đóng cửa sổ để tải nguồn khác.')
+        self.label.setWordWrap(True)
+        self.button.setEnabled(True)
+        self.button.setText('Chọn tệp khác' if result=='Hoàn tất' else 'Thử lại')
+        row=time.strftime('%Y-%m-%d %H:%M')+' • '+self.task.dest.name+' • '+result
+        self.settings.setValue('history','\n'.join([row]+self.settings.value('history','').splitlines()[:19]))
+
+    def closeEvent(self,event):
+        if self.task.isRunning():
+            self.task.requestInterruption()
+            event.ignore()
+            self.label.setText('Đang hủy…')
+        else:
+            event.accept()
+
+def main():
+    app=QApplication([sys.argv[0]])
+    if len(sys.argv)==1:
+        try:
+            register()
+        except Exception:
+            QMessageBox.warning(None,'VSD','Kiểm tra quyền ghi thư mục và các tệp FFmpeg, FFprobe.')
+        return 0
+    if sys.argv[1] not in json.loads(CONFIG.read_text('utf8'))['allowed_origins']:
+        return 1
+    src,dst=streams()
+    job=receive(src)
+    tool('ffmpeg');tool('ffprobe')
+    payload=b'{"ok":true}'
+    dst.write(struct.pack('<I',len(payload))+payload);dst.flush()
+    if job['action']=='ping':
+        return 0
+    window=Window(job)
+    window.show();window.raise_()
+    return app.exec()
+
+if __name__=='__main__':
+    sys.exit(main())

@@ -1,0 +1,8 @@
+{
+ "manifest_version":3,"name":"Video Stream Downloader","version":"1.0.0",
+ "description":"Tìm video và phụ đề rời trong tab đang xem. Chỉ tải khi bạn yêu cầu.",
+ "permissions":["activeTab","webRequest","downloads","storage","alarms","nativeMessaging"],
+ "host_permissions":["http://*/*","https://*/*"],
+ "background":{"service_worker":"worker.js"},
+ "action":{"default_popup":"index.html","default_title":"Video Stream Downloader"}
+}

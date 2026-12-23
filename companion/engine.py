@@ -1,0 +1,207 @@
+"""Download finite, clear streams. FFmpeg sees local binary media only."""
+import http.client as http
+import ipaddress, json, math, os, re, shutil, socket, subprocess, sys, tempfile, time
+from pathlib import Path
+from urllib.parse import urljoin, urlsplit
+from defusedxml import ElementTree as ET
+
+class Problem(Exception):
+    pass
+
+def require(ok, msg='Định dạng chưa hỗ trợ'):
+    if not ok:
+        raise Problem(msg)
+
+def target(url):
+    u=urlsplit(url)
+    require(len(url)<=16384 and url.isascii() and not re.search(r'[\s\\\x00-\x1f]',url)
+            and u.scheme in ('https','http') and u.hostname and not u.username
+            and '@' not in u.netloc and '%' not in u.hostname
+            and u.port in (None,80,443),'URL không hợp lệ')
+    port=u.port or (443 if u.scheme=='https' else 80)
+    ips=[ipaddress.ip_address(a[4][0]) for a in socket.getaddrinfo(u.hostname,port,type=socket.SOCK_STREAM)]
+    require(ips and all(i.is_global and not i.is_multicast and not i.is_reserved and
+            (i.version==4 or (i.ipv4_mapped is None and i.sixtofour is None and i.teredo is None))
+            for i in ips),'Chặn địa chỉ nội bộ hoặc đặc biệt')
+    return u,port,str(ips[0])
+
+def get(url,limit=4*1024**2):
+    for attempt in range(3):
+        try:
+            u,port,ip=target(url)
+            cls=http.HTTPSConnection if u.scheme=='https' else http.HTTPConnection
+            c=cls(u.hostname,port,timeout=18)
+            # Pin the checked address, preserving the original TLS hostname.
+            c._create_connection=lambda *a,**kw:socket.create_connection((ip,port),timeout=18)
+            try:
+                c.request('GET',(u.path or '/')+('?' +u.query if u.query else ''))
+                r=c.getresponse()
+                if r.status>=500:
+                    raise OSError()
+                require(r.status==200,f'HTTP {r.status}. Hãy phát lại để cập nhật nguồn.')
+                b=r.read(limit+1)
+                require(0<len(b)<=limit,'Tệp rỗng hoặc quá lớn')
+                if r.getheader('Content-Length') and int(r.getheader('Content-Length'))!=len(b):
+                    raise OSError()
+                return b
+            finally:
+                c.close()
+        except (OSError,http.HTTPException):
+            if attempt==2:
+                raise Problem('Mất kết nối hoặc hết thời gian chờ')
+            time.sleep(attempt+1)
+
+def playlist(url):
+    text=get(url).decode('utf-8-sig').strip()
+    require(text.startswith('#EXTM3U'),'HLS không hợp lệ')
+    require(not re.search(r'^#EXT-X-(?:SESSION-)?KEY:(?!METHOD=NONE(?:,|$))',text,re.M|re.I),'HLS mã hóa')
+    require(not re.search(r'^#EXT-X-(?:BYTERANGE|DISCONTINUITY|GAP|PART):?',text,re.M),'HLS chia byte, ngắt quãng hoặc LL-HLS chưa hỗ trợ')
+    return [s.strip() for s in text.splitlines() if s.strip()]
+
+def attr(line,name):
+    m=re.search(r'(?:[:,])'+name+r'=(?:"([^"]*)"|([^,]*))',line)
+    return (m[1] or m[2]) if m else None
+
+def media(url,lines):
+    require('#EXT-X-ENDLIST' in lines,'Chỉ tải HLS đã kết thúc')
+    files=[]
+    for line in lines:
+        if line.startswith('#EXT-X-MAP:'):
+            require(not files and 'BYTERANGE' not in line)
+            files.append(urljoin(url,attr(line,'URI')))
+        elif not line.startswith('#'):
+            files.append(urljoin(url,line))
+    require(0<len(files)<=30000)
+    return files
+
+def hls(url,q):
+    lines=playlist(url)
+    variants=[i for i,l in enumerate(lines) if l.startswith('#EXT-X-STREAM-INF:')]
+    if not variants:
+        return [media(url,lines)]
+    idx=variants[int(q)]
+    video=urljoin(url,lines[idx+1])
+    streams=[media(video,playlist(video))]
+    group=attr(lines[idx],'AUDIO')
+    choices=[l for l in lines if l.startswith('#EXT-X-MEDIA:') and attr(l,'TYPE')=='AUDIO' and group and attr(l,'GROUP-ID')==group]
+    if choices:
+        track=max(choices,key=lambda l:attr(l,'DEFAULT')=='YES')
+        if attr(track,'URI'):
+            audio=urljoin(url,attr(track,'URI'))
+            streams.append(media(audio,playlist(audio)))
+    return streams
+
+def dash(url,q):
+    root=ET.fromstring(get(url))
+    for e in root.iter():
+        e.tag=e.tag.split('}')[-1]
+        require(e.tag!='ContentProtection','DASH được bảo vệ')
+    require(root.tag=='MPD' and root.get('type','static')=='static' and len(root.findall('Period'))==1,'Cần DASH tĩnh, một Period')
+    period=root.find('Period')
+    videos=[]; audios=[]
+    for a in period.findall('AdaptationSet'):
+        for r in a.findall('Representation'):
+            kind=r.get('contentType') or a.get('contentType') or r.get('mimeType',a.get('mimeType','')).split('/')[0]
+            if kind=='audio':
+                audios.append((a,r))
+            elif (kind=='video' or r.get('height')) and r.get('id','')==q:
+                videos.append((a,r))
+    require(len(videos)==1,'Không xác định được chất lượng')
+    streams=[]
+    for a,r in videos+audios[:1]:
+        base=url
+        template={}; timeline=None
+        for node in [root,period,a,r]:
+            if node.findtext('BaseURL'):
+                base=urljoin(base,node.findtext('BaseURL').strip())
+            t=node.find('SegmentTemplate')
+            if t is not None:
+                template.update(t.attrib)
+                if t.find('SegmentTimeline') is not None:
+                    timeline=t.find('SegmentTimeline')
+        require('media' in template and 'initialization' in template,'Cần DASH SegmentTemplate với initialization')
+        num=int(template.get('startNumber','1'))
+        def resolve(pattern,stamp):
+            def sub(m):
+                val={'RepresentationID':r.get('id'),'Bandwidth':r.get('bandwidth'),'Time':stamp,'Number':num}[m[1]]
+                require(val is not None)
+                return str(val).zfill(int(m[2] or 0))
+            path=re.sub(r'\$(RepresentationID|Bandwidth|Time|Number)(?:%0(\d{1,2})d)?\$',sub,pattern)
+            require('$' not in path)
+            return urljoin(base,path)
+        files=[resolve(template['initialization'],0)]
+        if timeline is not None:
+            spans=[(s.get('t'),int(s.get('d')),int(s.get('r',0))+1) for s in timeline.findall('S')]
+        else:
+            match=re.fullmatch(r'PT(?:(\d+)H)?(?:(\d+)M)?(?:([\d.]+)S)?',period.get('duration') or root.get('mediaPresentationDuration',''))
+            require(match)
+            seconds=sum(float(x or 0)*scale for x,scale in zip(match.groups(),[3600,60,1]))
+            dur=int(template['duration'])
+            spans=[(0,dur,math.ceil(seconds*int(template.get('timescale',1))/dur))]
+        stamp=0
+        for start,dur,count in spans:
+            require(0<count<=30000 and len(files)+count<=30001 and dur>0)
+            if start is not None:
+                stamp=int(start)
+            for _ in range(count):
+                files.append(resolve(template['media'],stamp))
+                stamp+=dur
+                num+=1
+        require(len(files)>1)
+        streams.append(files)
+    return streams
+
+def tool(name):
+    exe=Path(getattr(sys,'_MEIPASS',Path(__file__).parent))/(name+'.exe')
+    path=str(exe) if exe.exists() else (shutil.which(name) if os.name!='nt' else None)
+    require(path,'Thiếu '+name)
+    return path
+
+def run(args,cancel):
+    with subprocess.Popen(args,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
+                          creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0)) as p:
+        while True:
+            try:
+                out=p.communicate(timeout=.25)[0]
+                break
+            except subprocess.TimeoutExpired:
+                if cancel():
+                    p.kill();p.wait()
+                    raise Problem('Đã hủy')
+        require(p.returncode==0,'Không thể ghép hoặc đọc MP4. Kiểm tra codec và dung lượng.')
+        return out
+
+def save(job,dest,report,cancel):
+    ff,probe=tool('ffmpeg'),tool('ffprobe')
+    require(not dest.exists() and dest.suffix.lower()=='.mp4','Chọn tên MP4 mới')
+    streams={'hls':hls,'dash':dash}[job['type']](job['url'],job['quality'])
+    total=sum(map(len,streams));done=size=0
+    begin=time.monotonic()
+    with tempfile.TemporaryDirectory(dir=dest.parent) as folder:
+        temp=Path(folder)
+        args=[ff,'-v','error','-nostdin','-n']
+        for i,stream in enumerate(streams):
+            path=temp/f'{i}.bin'
+            with path.open('wb') as f:
+                for url in stream:
+                    require(not cancel(),'Đã hủy')
+                    b=get(url,64*1024**2)
+                    require(not any(k in b[:1048576] for k in (b'pssh',b'encv',b'enca')),'Có dấu hiệu bảo vệ nội dung')
+                    size+=len(b)
+                    require(shutil.disk_usage(temp).free>size+len(b)+32*1024**2,'Thiếu dung lượng')
+                    f.write(b);done+=1
+                    elapsed=time.monotonic()-begin
+                    report(int(95*done/total),f'{done}/{total} • {size/1048576:.1f} MB • {size/1048576/max(.01,elapsed):.1f} MB/s • còn ~{elapsed*(total-done)/done:.0f}s')
+            args+=['-protocol_whitelist','file','-format_whitelist','mov,mpegts,aac,matroska,webm','-i',str(path)]
+        report(96,'Đang ghép MP4')
+        out=temp/'result.mp4'
+        run(args+['-map','0:v:0','-map','1:a:0' if len(streams)>1 else '0:a:0?','-c','copy','-movflags','+faststart',str(out)],cancel)
+        info=json.loads(run([probe,'-v','error','-show_entries','stream=codec_type,codec_name:format=duration','-of','json',str(out)],cancel))
+        kinds={s['codec_type'] for s in info['streams'] if s.get('codec_name')}
+        require('video' in kinds and (len(streams)==1 or 'audio' in kinds) and float(info['format']['duration'])>0,'MP4 không hợp lệ')
+        require(not cancel(),'Đã hủy')
+        if os.name=='nt':
+            out.rename(dest)
+        else:
+            os.link(out,dest)
+        report(100,'Hoàn tất')
