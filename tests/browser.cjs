@@ -40,6 +40,7 @@ const { chromium } = require("playwright"),
   ]);
   const server = http.createServer((req, res) => {
     const p = req.url;
+    console.log("fixture", p);
     if (p === "/" || p === "/player")
       res.setHeader("Content-Type", "text/html;charset=utf-8");
     if (p === "/")
@@ -99,10 +100,36 @@ const { chromium } = require("playwright"),
     const sw =
       ctx.serviceWorkers()[0] ||
       (await ctx.waitForEvent("serviceworker", { timeout: 12000 }));
+    ctx.on("console", (msg) =>
+      console.log("console", msg.text().slice(0, 140)),
+    );
+    console.log(
+      "worker",
+      await sw.evaluate(() => [
+        typeof detect,
+        typeof handle,
+        typeof scanPlayers,
+        typeof onResponse,
+        chrome.webRequest.onResponseStarted.hasListener(onResponse),
+      ]),
+    );
     const p = await ctx.newPage();
+    p.on("pageerror", (e) => console.log("frame error", e.message));
+    p.on("response", (r) =>
+      console.log("received", r.status(), new URL(r.url()).pathname),
+    );
     await p.goto("http://127.0.0.1:" + server.address().port);
     await p.waitForTimeout(1200);
     assert.equal(await p.frameLocator("iframe").locator("video").count(), 2);
+    console.log(
+      "worker context",
+      await sw.evaluate(async () => [
+        pending.size,
+        storageFaults,
+        Object.keys(await chrome.storage.session.get(null)),
+        await chrome.permissions.getAll(),
+      ]),
+    );
     const data = await sw.evaluate(() => chrome.storage.session.get(null));
     const k = Object.keys(data).find((k) => data[k]?.items?.length),
       rows = data[k]?.items || [];
