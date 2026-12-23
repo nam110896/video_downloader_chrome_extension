@@ -1,0 +1,146 @@
+const host='com.vsd.downloader'
+const ports=new Map(),running=new Set()
+async function jobFor(key){return (await S.get(key))[key]}
+function update(key,state,props={}){
+ return serialize(async()=>{
+ const old=await jobFor(key)
+ if(!old&&state!=='queued')return
+ const job=state==='queued'?{state,updated:Date.now(),...props}:transition(old,state,props)
+ await S.set({[key]:job})
+ })
+}
+async function syncDownload(key,job){
+ if(!job?.downloadId||!active(job.state))return
+ const [d]=await chrome.downloads.search({id:job.downloadId})
+ if(d?.state==='in_progress')return
+ const ok=d?.state==='complete'&&d.exists===true&&d.fileSize>0&&!/^text\/html/i.test(d.mime||'')
+ const state=ok?'completed':d?.error==='USER_CANCELED'?'cancelled':'failed'
+ await serialize(async()=>{
+ const current=await jobFor(key)
+ if(current?.downloadId!==job.downloadId||!active(current.state))return
+ await S.set({[key]:transition(current,state,{size:d?.fileSize||0,error:state==='failed'?'ERR_DOWNLOAD_FAILED':null})})
+ })
+}
+async function refreshJobs(id){
+ const all=await S.get(null)
+ for(const [key,j] of Object.entries(all)){
+ if(!key.startsWith('job:')||!active(j.state))continue
+ if(j.downloadId){if(id===undefined||id===j.downloadId)await syncDownload(key,j)}
+ else if(id===undefined&&!running.has(key)&&!ports.has(key))await update(key,'failed',{error:j.native?'ERR_COMPANION_DISCONNECTED':'ERR_DOWNLOAD_FAILED'})
+ }
+}
+chrome.downloads.onChanged.addListener(d=>{
+ if(d.state||d.error||d.exists)refreshJobs(d.id).catch(()=>warn('ERR_DOWNLOAD_FAILED'))
+})
+function sendNative(key,x,quality){
+ if(ports.size)throw Error('ERR_BUSY')
+ const port=chrome.runtime.connectNative(host)
+ ports.set(key,port)
+ return new Promise((resolve,reject)=>{
+ let ready=false,finished=false
+ port.onMessage.addListener(r=>{
+ if(!ready){
+ if(!r?.ok){port.disconnect();ports.delete(key);reject(Error('ERR_COMPANION_DISCONNECTED'));return}
+ ready=true
+ if(!r.progress){finished=true;update(key,'external').then(resolve,reject)}
+ else resolve()
+ return
+ }
+ if(!r||!Object.hasOwn(labels,r.state)||r.state==='external')return
+ finished=!active(r.state)
+ update(key,r.state,{progress:Math.min(100,Math.max(0,Number(r.progress)||0)),error:r.state==='failed'?'ERR_DOWNLOAD_FAILED':null}).catch(()=>warn('ERR_STORAGE_FAILED'))
+ })
+ port.onDisconnect.addListener(()=>{
+ void chrome.runtime.lastError
+ ports.delete(key)
+ if(!ready)reject(Error('ERR_COMPANION_DISCONNECTED'))
+ else if(!finished)update(key,'failed',{error:'ERR_COMPANION_DISCONNECTED'}).catch(()=>warn('ERR_STORAGE_FAILED'))
+ })
+ port.postMessage({action:'download',url:x.url,type:x.type,quality})
+ })
+}
+async function start(x,m){
+ const key='job:'+x.id
+ if(running.has(key)||ports.has(key)||active((await jobFor(key))?.state)||running.has(key))throw Error('ERR_BUSY')
+ running.add(key)
+ try{
+ await update(key,'queued',{native:stream(x),tab:m.tab,format:m.srt?'srt':x.type,quality:m.quality})
+ await update(key,'analyzing')
+ if(stream(x)){
+ if(!x.analysis?.variants.some(v=>v.id===m.quality&&!v.disabled)||x.analysis.blocked)throw Error('ERR_UNSUPPORTED_FORMAT')
+ return await sendNative(key,x,m.quality)
+ }
+ if(!isSub(x))await checkVideo(x.url)
+ let url=x.url
+ if(m.srt){
+ if(x.type!=='vtt')throw Error('ERR_UNSUPPORTED_FORMAT')
+ const srt=toSrt(await readSource(x.url))
+ url='data:text/plain;charset=utf-8,'+encodeURIComponent(srt)
+ }
+ const name=String(m.title||'Video').replace(/[\x00-\x1f\\/:*?"<>|~]/g,' ').replace(/\s+/g,' ').trim().slice(0,80)
+ if((await chrome.downloads.search({state:'in_progress'})).some(d=>d.url===url))throw Error('ERR_BUSY')
+ const downloadId=await chrome.downloads.download({url,filename:'Video - '+name+'-Tab'+m.tab+'.'+(m.srt?'srt':x.type),saveAs:true,conflictAction:'uniquify'})
+ await update(key,'downloading',{downloadId})
+ await syncDownload(key,await jobFor(key))
+ }catch(e){
+ const code=problem(e)
+ await update(key,code==='ERR_CANCELLED'?'cancelled':'failed',{error:code})
+ throw e
+ }finally{running.delete(key)}
+}
+async function analyze(x,tab,parsed){
+ const result=parsed||parseMedia(x.type,await readSource(x.url))
+ if(!Array.isArray(result.variants)||!Array.isArray(result.tracks)||!Array.isArray(result.children)||JSON.stringify(result).length>131072)throw Error('ERR_UNSUPPORTED_FORMAT')
+ const {children,...analysis}=result
+ const k='tab'+tab
+ await serialize(async()=>{
+ const data=await jobFor(k)
+ const current=data?.items.find(y=>y.id===x.id)
+ if(!current)throw Error('ERR_INVALID_MEDIA_URL')
+ current.analysis=analysis
+ if(children.length){
+ const urls=new Set(children.map(s=>new URL(s,x.url).href))
+ for(const y of data.items)if(y.frame===x.frame&&y.type==='hls'&&y.id!==x.id&&urls.has(y.url))y.group=x.id
+ }
+ await S.set({[k]:data})
+ })
+ return analysis
+}
+// Requests are accepted only from this extension's popup. URLs come from observed responses.
+async function handle(m){
+ if(!Number.isInteger(m?.tab)||m.tab<0)throw Error('ERR_INVALID_MEDIA_URL')
+ if(m.action==='ping'){
+ try{if((await chrome.runtime.sendNativeMessage(host,{action:'ping'}))?.ok)return true}catch{warn('ERR_COMPANION_DISCONNECTED')}
+ throw Error('ERR_COMPANION_DISCONNECTED')
+ }
+ if(m.action==='clear')return clearTab(m.tab)
+ if(m.action==='disable'){
+ for(const id of pending.keys())clearTab(id)
+ for(const k of Object.keys(await S.get(null)))if(/^tab\d+$/.test(k))await clearTab(+k.slice(3))
+ return
+ }
+ await flush(m.tab)
+ const k='tab'+m.tab
+ if(m.action==='sync'){
+ await refreshJobs()
+ return serialize(async()=>{
+ const data=await jobFor(k)
+ if(data?.items.some(x=>!x.id)){for(const x of data.items)x.id??=crypto.randomUUID();await S.set({[k]:data})}
+ })
+ }
+ const x=(await jobFor(k))?.items.find(i=>i.id===m.id)
+ if(!x||!x.id||!/^https?:\/\//.test(x.url))throw Error('ERR_INVALID_MEDIA_URL')
+ if(m.action==='analyze'&&stream(x))return analyze(x,m.tab,x.type==='dash'?m.parsed:null)
+ if(m.action==='block'&&stream(x))return analyze(x,m.tab,{variants:[],tracks:[],children:[],kind:x.type.toUpperCase(),blocked:messages.ERR_DRM_PROTECTED})
+ if(m.action==='download')return start(x,m)
+ if(m.action==='cancel'){
+ const j=await jobFor('job:'+x.id)
+ if(j?.downloadId&&active(j.state))return chrome.downloads.cancel(j.downloadId)
+ }
+ throw Error('ERR_UNSUPPORTED_FORMAT')
+}
+chrome.runtime.onMessage.addListener((m,s,reply)=>{
+ if(s.url!==chrome.runtime.getURL('index.html')||s.id!==chrome.runtime.id)return false
+ handle(m).then(data=>reply({ok:true,data}),e=>reply({ok:false,error:problem(e)}))
+ return true
+})

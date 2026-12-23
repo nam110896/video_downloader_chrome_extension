@@ -1,110 +1,178 @@
 const $=id=>document.getElementById(id),L=chrome.storage.local,S=chrome.storage.session
-let key,items=[],title=''
-const sub=x=>['vtt','srt'].includes(x.type)
-function add(parent,tag,text=''){
- const e=document.createElement(tag);e.textContent=text;parent.append(e);return e
+let tab,key,items=[],jobs={},segments=[],limit=15
+const choices=new Map(),speeds=new Map()
+function notify(text,error=false){
+ $('alert').hidden=!text
+ $('alert').className=error?'error':''
+ $('alert').textContent=text
 }
-function btn(parent,label,fn,primary=false){
- const b=add(parent,'button',label)
- if(primary)b.className='primary'
- b.onclick=async()=>{b.disabled=true
- try{await fn()}catch(e){add(parent.parentElement,'small',e.message)}finally{b.disabled=false}}
+function fail(e){notify(describe(problem(e)),true)}
+function add(parent,tag,text=''){
+ const el=document.createElement(tag);el.textContent=text;parent.append(el)
+ if(text)el.title=text
+ return el
+}
+async function request(action,x,options={}){
+ const r=await chrome.runtime.sendMessage({action,id:x?.id,tab:tab.id,...options})
+ if(!r?.ok)throw Error(r?.error||'ERR_STORAGE_FAILED')
+ return r.data
+}
+function bind(b,fn){
+ b.onclick=async()=>{
+ b.disabled=true;b.setAttribute('aria-busy','true');notify('')
+ try{await fn()}catch(e){fail(e)}finally{b.disabled=false;b.removeAttribute('aria-busy')}
+ }
  return b
 }
-function render(){
- $('list').replaceChildren()
- const f=$('filter').value
- const videos=items.filter(x=>!sub(x)).length
- $('state').textContent=!$('enabled').checked?'Đã tạm dừng':videos? videos+' nguồn video · '+(items.length-videos)+' phụ đề':'Đang theo dõi · Chưa thấy video'
- $('note').textContent=!items.length?'Hãy tải lại trang, phát video và bật phụ đề rồi mở lại tiện ích.':items.some(sub)?'':'Không phát hiện phụ đề rời. Video có thể sử dụng hard-sub.'
- for(const x of items.filter(x=>!f||(f==='sub'?sub(x):x.type.toUpperCase()===f))){
- const a=add($('list'),'article')
- add(a,'b',x.type.toUpperCase()+'  ·  '+x.domain+(sub(x)&&x.vi?'  ·  Tiếng Việt':''))
- add(a,'small',x.url.split('?')[0].split('/').pop().slice(0,60)+(x.frame?' • iframe '+x.frame:'')+(x.size?' • '+(x.size/1048576).toFixed(2)+' MB':''))
- const info=add(a,'details');add(info,'summary','Thông tin nguồn')
- add(info,'small',[title,x.mime,x.iframe&&new URL(x.iframe).host,x.url.split('?')[0]].filter(Boolean).join(' · '))
- const row=add(a,'div')
- btn(row,'Sao chép URL',async()=>{await navigator.clipboard.writeText(x.url);add(a,'small','Đã sao chép')})
- actions(a,row,x)
+function btn(parent,label,fn,primary=false){
+ const b=bind(add(parent,'button',label),fn)
+ if(primary)b.className='primary'
+ return b
+}
+function mb(n){return (n/1048576).toFixed(2)+' MB'}
+function status(a,x){
+ const j=jobs[x.id]
+ const box=a.querySelector('.status');box.replaceChildren()
+ if(!j)return
+ add(box,'span',labels[j.state]+(j.size?' · '+mb(j.size):''))
+ if(j.error)add(box,'p',describe(j.error)).className='error'
+ if(!active(j.state))return
+ if(j.native)add(box,'small','Chọn tệp hoặc hủy trong cửa sổ Companion.')
+ const bar=add(box,'progress')
+ bar.setAttribute('aria-label','Tiến trình tải')
+ if(j.progress!=null){bar.max=100;bar.value=j.progress}
+ if(j.downloadId){
+ const detail=add(box,'small')
+ btn(box,'Hủy tải',()=>request('cancel',x))
+ const tick=async()=>{
+ if(!bar.isConnected)return
+ const [d]=await chrome.downloads.search({id:j.downloadId})
+ if(!d||d.state!=='in_progress')return
+ if(d.totalBytes>0){bar.max=d.totalBytes;bar.value=d.bytesReceived}
+ const now=Date.now(),old=speeds.get(j.downloadId)
+ const speed=old?(d.bytesReceived-old.bytes)*1000/Math.max(1,now-old.time):0
+ speeds.set(j.downloadId,{bytes:d.bytesReceived,time:now})
+ detail.textContent=[mb(d.bytesReceived),speed>0&&mb(speed)+'/s',speed>0&&d.totalBytes>0&&'còn '+Math.ceil((d.totalBytes-d.bytesReceived)/speed)+' giây'].filter(Boolean).join(' · ')
+ setTimeout(()=>tick().catch(fail),1000)
+ }
+ tick().catch(fail)
  }
 }
-async function reload(){items=(await S.get(key))[key]?.items||[];render()}
+function card(x){
+ const a=add($('list'),'article');a.dataset.id=x.id
+ const line=add(a,'div');line.className='line'
+ add(line,'b',x.type.toUpperCase())
+ const filename=new URL(x.url).pathname.split('/').pop()||x.domain
+ add(line,'strong',isSub(x)?filename:tab.title||filename)
+ const related=items.filter(y=>isSub(y)&&y.frame===x.frame)
+ const meta=[x.domain,x.frame&&'iframe '+x.frame,x.size&&!stream(x)&&mb(x.size),isSub(x)?x.vi&&'Tiếng Việt':related.length&&related.length+' phụ đề cùng khung']
+ add(a,'small',meta.filter(Boolean).join(' · '))
+ const info=add(a,'details')
+ add(info,'summary',x.analysis?.kind||filename)
+ add(info,'small',[filename,x.mime,x.iframe&&new URL(x.iframe).host].filter(Boolean).join(' · '))
+ const job=jobs[x.id]
+ const box=add(a,'div');box.className='status';status(a,x)
+ const row=add(a,'div');row.className='row'
+ const busy=active(job?.state)
+ const retry=['cancelled','failed'].includes(job?.state)
+ const start=async(options={})=>{await request('download',x,{title:tab.title,...options});await reload()}
+ if(stream(x)){
+ const data=x.analysis
+ if(data){
+ const sel=document.createElement('select');a.insertBefore(sel,row)
+ sel.setAttribute('aria-label','Chất lượng video')
+ for(const v of data.variants){
+ const opt=add(sel,'option',v.label+(v.disabled?' · Không hỗ trợ':''));opt.value=v.id;opt.disabled=!!v.disabled
+ }
+ sel.value=choices.get(x.id)??data.variants.find(v=>!v.disabled)?.id??''
+ sel.onchange=()=>choices.set(x.id,sel.value)
+ if(data.tracks.length)add(info,'small',data.tracks.join(' • '))
+ if(data.blocked)add(a,'p',data.blocked).className='error'
+ btn(row,retry?'Thử lại':'Tải MP4',()=>start({quality:sel.value}),true).disabled=!!data.blocked||busy||sel.selectedIndex<0
+ }
+ btn(row,data?'Đọc lại':'Phân tích',async()=>{
+ notify('Đang phân tích danh sách phát…')
+ try{
+ const parsed=x.type==='dash'?parseMedia('dash',await readSource(x.url)):undefined
+ await request('analyze',x,{parsed})
+ choices.delete(x.id);await reload();notify('')
+ }catch(e){if(problem(e)==='ERR_DRM_PROTECTED')await request('block',x);await reload();throw e}
+ },!data).disabled=busy
+ }else{
+ btn(row,retry?'Thử lại':'Tải '+x.type.toUpperCase(),()=>start({srt:retry&&job.format==='srt'&&x.type==='vtt'}),true).disabled=busy
+ if(x.type==='vtt')btn(row,'Lưu SRT',()=>start({srt:true})).disabled=busy
+ }
+ btn(row,'Sao chép URL',async()=>{
+ try{await navigator.clipboard.writeText(x.url);notify('Đã sao chép. Không chia sẻ URL riêng tư.')}catch{throw Error('ERR_COPY')}
+ })
+}
+function render(){
+ const list=$('list'),top=list.scrollTop
+ const focus=document.activeElement,prev=focus?.closest('article')?.dataset.id
+ const index=prev?[...focus.closest('article').querySelectorAll('button,select,summary')].indexOf(focus):-1
+ list.replaceChildren()
+ const f=$('filter').value.toLowerCase()
+ const visible=items.filter(x=>!x.group||!items.some(y=>y.id===x.group)||active(jobs[x.id]?.state))
+ const videos=visible.filter(x=>!isSub(x)).length
+ const filtered=visible.filter(x=>!f||(f==='active'?active(jobs[x.id]?.state):f==='sub'?isSub(x):x.type===f))
+ $('state').textContent=$('enabled').checked?'●  Đang theo dõi':'○  Đã tạm dừng'
+ $('count').textContent=videos+' nguồn video · '+(visible.length-videos)+' phụ đề'
+ $('version').textContent='v'+chrome.runtime.getManifest().version
+ if(!filtered.length){
+ const empty=add(list,'div');empty.className='empty'
+ add(empty,'b','↓');add(empty,'strong',f?'Không có nguồn phù hợp':'Chưa phát hiện video')
+ add(empty,'p',f?'Thử chọn bộ lọc Tất cả.':$('enabled').checked?'Phát video, bật phụ đề rồi chọn Quét lại. Nếu vẫn trống, hãy tải lại trang.':'Bật phát hiện trong Cài đặt để tiếp tục.')
+ }
+ const unknown=segments.some(s=>!items.some(x=>stream(x)&&String(x.frame)===s.split('|')[0]))
+ if(unknown&&!f)add(list,'p','Có đoạn media chưa xác định được danh sách phát. Chưa thể tải riêng.')
+ filtered.slice(0,limit).forEach(card)
+ if(filtered.length>limit)btn(list,'Xem thêm',()=>{limit+=15;render()})
+ if(videos&&!visible.some(isSub)&&!f)add(list,'p','Không phát hiện phụ đề rời. Video có thể sử dụng hard-sub.')
+ list.scrollTop=top
+ if(prev)[...list.querySelectorAll('article')].find(a=>a.dataset.id===prev)?.querySelectorAll('button,select,summary')[index]?.focus({preventScroll:true})
+}
+async function reload(){
+ const data=(await S.get(key))[key]||{}
+ items=data.items||[];segments=data.segments||[]
+ const records=await S.get(items.map(x=>'job:'+x.id))
+ jobs=Object.fromEntries(items.map(x=>[x.id,records['job:'+x.id]]))
+ render()
+}
+async function sync(){await request('sync');await reload()}
 async function init(){
- const [tab]=await chrome.tabs.query({active:true,currentWindow:true})
- key='tab'+tab.id;title=tab.title||'Video'
+ ;[tab]=await chrome.tabs.query({active:true,currentWindow:true})
+ key='tab'+tab.id
  for(const [id,value] of Object.entries(await L.get({enabled:true,ttl:60,limit:200}))){
  const el=$(id),field=id==='enabled'?'checked':'value'
  el[field]=value
  el.onchange=async()=>{
- if(!el.checkValidity()){el[field]=value;return}
+ try{
+ if(!el.reportValidity()){el[field]=(await L.get(id))[id]??value;return}
  await L.set({[id]:id==='enabled'?el.checked:Number(el.value)})
- if(id==='enabled'&&!el.checked){
- await S.remove(Object.keys(await S.get(null)).filter(k=>k.startsWith('tab')))
- for(const t of await chrome.tabs.query({}))await chrome.action.setBadgeText({tabId:t.id,text:''})
- }
- await reload()}
- }
- $('filter').onchange=render;$('refresh').onclick=reload
- $('clear').onclick=async()=>{await S.remove(key);await chrome.action.setBadgeText({tabId:tab.id,text:''});reload()}
- $('history').onclick=()=>chrome.tabs.create({url:'chrome://downloads/'})
+ if(id==='enabled'&&!el.checked)await request('disable')
  await reload()
-}
-function cleanName(x){
- return 'Video - '+title.replace(/[\x00-\x1f\\/:*?"<>|~]/g,' ').replace(/\s+/g,' ').trim().slice(0,95)+'-Tab'+key.slice(3)+'.'+x.type
-}
-async function download(a,x,url=x.url){
- const running=await chrome.downloads.search({state:'in_progress'})
- if(running.some(d=>d.url===url))throw Error('Tệp này đang tải')
- const id=await chrome.downloads.download({url,filename:cleanName(x),saveAs:true,conflictAction:'uniquify'})
- const bar=add(a,'progress'),msg=add(a,'small')
- const stop=btn(a,'Hủy tải',()=>chrome.downloads.cancel(id))
- let last=0,time=Date.now()
- async function poll(){
- const [d]=await chrome.downloads.search({id})
- if(!d||d.state!=='in_progress'){
- stop.remove();bar.remove()
- msg.textContent=!d?'Đã xóa':d.state==='complete'?'Đã tải xong':d.error==='USER_CANCELED'?'Đã hủy':'Tải gián đoạn · '+d.error
- if(url.startsWith('blob:'))URL.revokeObjectURL(url)
- return
+ }catch{fail(Error('ERR_STORAGE_FAILED'))}
  }
- const speed=(d.bytesReceived-last)*1000/Math.max(1,Date.now()-time)
- last=d.bytesReceived;time=Date.now()
- if(d.totalBytes>0){bar.max=d.totalBytes;bar.value=last}
- msg.textContent=(last/1048576).toFixed(1)+' MB · '+Math.round(speed/1024)+' KB/s'+(speed&&d.totalBytes>0?' · còn '+Math.ceil((d.totalBytes-last)/speed)+' giây':'')
- setTimeout(poll,1000)
  }
- await poll()
-}
-async function native(message){
- const r=await chrome.runtime.sendMessage(message)
- if(!r?.ok)throw Error(r?.error||'Chưa kết nối Companion. Hãy đăng ký ứng dụng Windows.')
- return r
-}
-$('connect').onclick=async()=>{
- try{await native({action:'ping'});$('note').textContent='Companion đã kết nối'}
- catch(e){$('note').textContent=e.message}
-}
-function actions(a,row,x){
- if(['hls','dash'].includes(x.type)){
- const result=add(a,'section')
- btn(row,'Phân tích',async()=>{
- result.replaceChildren()
- const {variants,tracks}=parseMedia(x.type,await readSource(x.url))
- add(result,'small',tracks.join(' • ')||'Không thấy track rời trong danh sách này.')
- if(!variants.length)return add(result,'small','Không thấy video.')
- const select=add(result,'select')
- for(const v of variants)add(select,'option',v.label).value=v.id
- btn(result,'Tải MP4 qua Companion',async()=>{
- await native({action:'download',url:x.url,type:x.type,quality:select.value})
- add(result,'small','Xem cửa sổ Companion để chọn nơi lưu và theo dõi.')
- },true)
- },true)
- }else{
- btn(row,'Tải '+x.type.toUpperCase(),async()=>{if(!sub(x))await checkVideo(x.url);await download(a,x)},true)
- if(x.type==='vtt')btn(row,'Lưu SRT',async()=>{
- const s=toSrt(await readSource(x.url))
- await download(a,{...x,type:'srt'},URL.createObjectURL(new Blob([s],{type:'text/plain;charset=utf-8'})))
+ $('settings').onclick=()=>{
+ $('prefs').hidden=!$('prefs').hidden
+ $('settings').setAttribute('aria-expanded',String(!$('prefs').hidden))
+ }
+ $('filter').onchange=()=>{limit=15;render()}
+ bind($('connect'),async()=>{await request('ping');notify('Companion đã kết nối.')})
+ bind($('refresh'),sync)
+ bind($('history'),()=>chrome.tabs.create({url:'chrome://downloads/'}))
+ bind($('clear'),async()=>{await request('clear');await reload()})
+ let timer
+ chrome.storage.onChanged.addListener((changes,area)=>{
+ if(area!=='session')return
+ for(const x of items){
+ const j=changes['job:'+x.id]?.newValue
+ if(!j)continue
+ if(j.state==='completed')notify('Đã tải xong tệp.')
+ clearTimeout(timer);timer=setTimeout(()=>reload().catch(fail),80)
+ }
  })
- }
+ await sync()
 }
-init()
+init().catch(fail)

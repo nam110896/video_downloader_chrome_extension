@@ -1,5 +1,6 @@
 function parseMedia(type,text){
- const variants=[],tracks=[]
+ const variants=[],tracks=[],children=[]
+ let blocked='',kind='DASH'
  if(type==='hls'){
  if(!text.trimStart().startsWith('#EXTM3U'))throw Error('Playlist HLS không hợp lệ')
  if(/^#EXT-X-(SESSION-)?KEY:(?!METHOD=NONE(?:,|$))/mi.test(text))throw Error('Luồng được bảo vệ hoặc mã hóa')
@@ -9,23 +10,38 @@ function parseMedia(type,text){
  const h=attr('RESOLUTION')?.split('x')[1]
  variants.push({id:String(variants.length),label:(h?h+'p':'Video')+' · '+Math.round((+attr('BANDWIDTH')||0)/1000)+' kb/s'})
  }
+ if(line.startsWith('#EXT-X-MEDIA:')&&attr('URI'))children.push(attr('URI'))
  if(line.startsWith('#EXT-X-MEDIA:'))tracks.push([attr('TYPE'),attr('NAME'),attr('LANGUAGE')].filter(Boolean).join(' · '))
  }
+ kind=variants.length?'Master HLS':'Playlist HLS'
+ if(variants.length)children.push(...text.split(/\r?\n/).map(t=>t.trim()).filter(t=>t&&!t.startsWith('#')))
+ else if(!text.includes('#EXT-X-ENDLIST'))blocked='Chỉ hỗ trợ video đã kết thúc.'
+ else if(/^#EXT-X-(BYTERANGE|DISCONTINUITY|GAP|PART)|^#EXT-X-MAP:.*BYTERANGE/m.test(text))blocked='Chưa hỗ trợ HLS chia byte hoặc ngắt quãng.'
  if(!variants.length)variants.push({id:'0',label:'HLS · Chất lượng nguồn'})
  }else{
  if(/<!DOCTYPE/i.test(text))throw Error('XML không hỗ trợ')
  const doc=new DOMParser().parseFromString(text,'application/xml')
  if(doc.documentElement.localName!=='MPD')throw Error('MPD không hợp lệ')
  if(doc.getElementsByTagNameNS('*','ContentProtection').length)throw Error('DASH có ContentProtection')
+ if(doc.documentElement.getAttribute('type')==='dynamic'||doc.getElementsByTagNameNS('*','Period').length!==1)blocked='Chỉ hỗ trợ DASH tĩnh có một Period.'
  for(const r of doc.getElementsByTagNameNS('*','Representation')){
  const get=k=>r.getAttribute(k)||r.parentElement.getAttribute(k)||''
  const kind=get('contentType')||get('mimeType').split('/')[0]
  const label=[get('height')?get('height')+'p':kind,get('lang'),Math.round(+get('bandwidth')/1000)+' kb/s'].filter(Boolean).join(' · ')
- if(kind==='video'||get('height'))variants.push({id:r.getAttribute('id')||'',label})
+ if(kind==='video'||get('height')){
+ let node=r,media=false,init=false
+ while(node){
+ for(const t of node.children)if(t.localName==='SegmentTemplate'){media||=t.hasAttribute('media');init||=t.hasAttribute('initialization')}
+ node=node.parentElement
+ }
+ variants.push({id:r.getAttribute('id')||'',label,disabled:!(init&&media)})
+ }
  else tracks.push(label)
  }
  }
- return {variants,tracks}
+ if(!variants.some(v=>!v.disabled))blocked||='Không có video với SegmentTemplate được hỗ trợ.'
+ if(variants.length>100||tracks.length>100||children.length>300)throw Error('ERR_UNSUPPORTED_FORMAT')
+ return {variants,tracks:tracks.map(s=>s.slice(0,140)),children,kind,blocked}
 }
 function toSrt(text){
  const cues=[]
