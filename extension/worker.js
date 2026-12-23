@@ -259,3 +259,4 @@ chrome.alarms.onAlarm.addListener(() =>
   }),
 );
 importScripts("player.js", "downloads.js");
+if (chrome.offscreen) importScripts("capture-worker.js");
