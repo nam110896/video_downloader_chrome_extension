@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+.venv/
+node_modules/
+companion/dist/
+companion/build/
+*.spec
+Windows/*
+!Windows/licenses/
+release/
+*.zip
+.env
