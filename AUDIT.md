@@ -38,3 +38,6 @@ Không tìm thấy nhu cầu thêm debugger, chèn mã trang hay gửi dữ li�
 Sau bước xác minh đã vào được tập 01. Khung DU và DU #2 báo lỗi kết nối trong môi trường thử. HDX có thẻ video trong iframe, kích thước 1280 × 720, thời lượng 1420 giây. Đường dẫn của currentSrc kết thúc bằng .mp4. Khi thử lưu, khung phát chuyển sang lỗi UserProjectAccountProblem của Google Storage. Không có tệp phim đã xác minh. Không suy ra lỗi tương tự trên máy người dùng hoặc giao thức tải thực tế chỉ từ tên tệp.
 
 Phiên bản này thêm quyền scripting để đọc một lần các thuộc tính của thẻ video khi người dùng bấm Quét lại. Không thay đổi mã trang. Đối chiếu URL mạng với khung, bỏ qua thẻ ẩn khi xếp ưu tiên. Báo cáo chỉ lưu số đếm từ lần quét, không lưu URL do thẻ video trả về trong chẩn đoán.
+
+## 1.3.0
+Đã xác nhận đồng hồ tập phim HDX tiến từ 6,9 đến 12,5 giây trong phiên trình duyệt thử nghiệm. Thao tác lưu khi đang phát vẫn dẫn đến lỗi tài khoản lưu trữ. Chưa có căn cứ yêu cầu bấm quảng cáo. Chế độ ba server mới chỉ dùng các nút chọn server hiển thị và cần người dùng kiểm tra thời lượng trước khi tải. Bài thử tự động dùng máy chủ cục bộ và video tự tạo, không xác nhận việc tải phim trên trang thật.

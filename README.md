@@ -1,19 +1,19 @@
-# Video Stream Downloader 1.2.1
+# Video Stream Downloader 1.3.0
 
 Tiện ích Chrome Manifest V3 có giao diện tiếng Việt, giúp tìm video và phụ đề rời trong tab đang phát mà không cần mở F12. Bạn chọn nguồn và bấm tải. Ứng dụng Windows đi kèm có thể ghép các luồng HLS/DASH được hỗ trợ thành MP4.
 
 ## Chọn bản tải
 
-Chọn một gói 1.2.1. Nếu đang dùng 1.0 hoặc 1.1, đóng Companion, sao lưu thư mục cũ, thay thư mục `extension` tại đường dẫn cũ rồi nhấn **Tải lại** ở `chrome://extensions/`. Nếu đổi đường dẫn hoặc ID, hãy đăng ký lại Companion.
+Chọn một gói 1.3.0. Nếu đang dùng 1.0 hoặc 1.1, đóng Companion, sao lưu thư mục cũ, thay thư mục `extension` tại đường dẫn cũ rồi nhấn **Tải lại** ở `chrome://extensions/`. Nếu đổi đường dẫn hoặc ID, hãy đăng ký lại Companion.
 
 | Gói | Khi nào nên dùng |
 | --- | --- |
-| `VideoStreamDownloader-1.2.1-Chrome.zip` | Tải video trực tiếp, lưu VTT/SRT, xem chất lượng HLS/DASH trên Chrome. |
-| `VideoStreamDownloader-1.2.1-Full-Win64.zip` | Windows 10/11 x64. Có cả tiện ích và Companion để tải và ghép luồng HLS/DASH thành MP4. |
+| `VideoStreamDownloader-1.3.0-Chrome.zip` | Tải video trực tiếp, lưu VTT/SRT, xem chất lượng HLS/DASH trên Chrome. |
+| `VideoStreamDownloader-1.3.0-Full-Win64.zip` | Windows 10/11 x64. Có cả tiện ích và Companion để tải và ghép luồng HLS/DASH thành MP4. |
 
 Các liên kết **Source code** do GitHub tạo chỉ chứa mã nguồn. Nếu clone repo, bạn có thể nạp ngay thư mục `extension`. Phần Windows cần bản Full hoặc tự đóng gói theo hướng dẫn cuối trang.
 
-> Chỉ dùng với nội dung bạn được phép lưu. Phiên bản 1.2.1 chưa ký số và chưa kiểm thử toàn bộ trên Windows thật. Không hỗ trợ DRM hoặc truyền hình trực tiếp.
+> Chỉ dùng với nội dung bạn được phép lưu. Phiên bản 1.3.0 chưa ký số và chưa kiểm thử toàn bộ trên Windows thật. Không hỗ trợ DRM hoặc truyền hình trực tiếp.
 
 ## Cài đặt
 
@@ -26,9 +26,17 @@ Các liên kết **Source code** do GitHub tạo chỉ chứa mã nguồn. Nếu
 7. Trong tiện ích, mở Cài đặt → Kiểm tra Companion. Chọn Phân tích trên nguồn HLS/DASH, chọn chất lượng rồi bấm Tải MP4 qua Companion. Chọn tên MP4 mới trong cửa sổ Windows. Giữ Chrome và Companion mở đến khi hoàn tất. Có thể đóng popup. Hãy đóng cửa sổ Companion khi muốn chuyển sang tác vụ khác.
 8. Di chuyển thư mục hoặc đổi ID thì đăng ký lại. Để gỡ, mở Companion.exe, nhập REMOVE, gỡ tiện ích trong Chrome rồi xóa thư mục. Đăng ký chỉ dùng tài khoản Windows hiện tại (HKCU Software/Google/Chrome/NativeMessagingHosts/com.vsd.downloader). Lịch sử Companion lưu tối đa 20 tên tệp và kết quả trong HKCU Software/VSD/Downloads.
 
+## Kiểm tra DU, DU #2 và HDX(ADS) song song
+
+1. Trên trang tập phim animevietsub.zone, mở tiện ích rồi bấm **3 server** ở chân cửa sổ. Chọn **Quét 3 server**. Tiện ích mở ba tab nền và chỉ tìm liên kết có đúng tên server. Không bấm quảng cáo hoặc tự làm xác minh. Giữ trang quản lý mở.
+2. Nếu cần tương tác, chọn **Mở tab**, kiểm tra đúng tên server, tự bấm Play của trình phát và chờ phim chạy. Quay lại trang quản lý, bấm **Quét lại** của dòng tương ứng. Nếu trang đòi xác minh, thực hiện trực tiếp trên trang. Không cần F12.
+3. Kiểm tra thời lượng và độ phân giải. Đánh dấu các dòng phù hợp, chọn **Tải nguồn đã chọn**. Chrome lưu các tệp riêng vào thư mục tải, không tự ghép ba bản. Có thể hủy từng tệp hoặc mở lịch sử Chrome.
+4. Chỉ những nguồn trực tiếp có URL và frame khớp, có IP hợp lệ, metadata, thẻ hiển thị từ 51.200 pixel vuông và dài ít nhất 120 giây mới đủ điều kiện tải theo nhóm. Nếu có nhiều video dài trong một tab, hãy chọn thủ công. Đây là bộ lọc giảm nhầm quảng cáo, không xác nhận nội dung. URL giống hệt trong một lượt chỉ tải một lần. Các liên kết khác nhau vẫn có thể chứa cùng một tập.
+5. Nếu server từ chối tải, từng dòng báo lỗi riêng. Không tự tải blob, HLS, DASH hay nguồn được bảo vệ trong chế độ nhóm. Đóng ba tab sau khi dùng. Không có bảo đảm cả ba server hoạt động. Với máy yếu, bấm Quét lại từng dòng để chỉ mở server cần thiết.
+
 ## Kiểm tra khi video phát nhưng danh sách trống
 
-1. Trong Chrome, bấm biểu tượng mảnh ghép → dấu ba chấm bên cạnh Video Stream Downloader → Quản lý tiện ích. Đảm bảo đang bật đúng bản 1.2.1. Kiểm tra Quyền truy cập trang web. Quyền bị giới hạn có thể bỏ sót iframe và CDN. Chỉ cấp quyền cho các trang bạn tin tưởng.
+1. Trong Chrome, bấm biểu tượng mảnh ghép → dấu ba chấm bên cạnh Video Stream Downloader → Quản lý tiện ích. Đảm bảo đang bật đúng bản 1.3.0. Kiểm tra Quyền truy cập trang web. Quyền bị giới hạn có thể bỏ sót iframe và CDN. Chỉ cấp quyền cho các trang bạn tin tưởng.
 2. Quay lại tab phim. Mở tiện ích, kiểm tra trạng thái Đang theo dõi rồi bấm **Chẩn đoán** ở chân cửa sổ.
 3. Bấm **Đo và tải lại**. Thao tác này làm mới tab bỏ qua bộ nhớ đệm của trình duyệt và có thể làm mất vị trí phát. Nếu trang yêu cầu xác minh, làm theo hướng dẫn của trang. Bấm phát, chờ 15–30 giây và bật phụ đề nếu có. Mở lại tiện ích và chọn **Quét lại**.
 4. Mở lại tiện ích trên chính tab đó → **Chẩn đoán** → **Cập nhật**. Bấm **Sao chép báo cáo** để lấy JSON. Bấm **Trở lại** để phân tích nguồn, hoặc **Dừng và xóa báo cáo** để xóa số liệu. Không cần F12.

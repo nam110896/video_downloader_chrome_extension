@@ -150,7 +150,7 @@ async function start(x, m) {
       url,
       filename:
         "Video - " + name + "-Tab" + m.tab + "." + (m.srt ? "srt" : x.type),
-      saveAs: true,
+      saveAs: !m.batch,
       conflictAction: "uniquify",
     });
     await update(key, "downloading", { downloadId });
@@ -257,7 +257,14 @@ async function handle(m) {
       kind: x.type.toUpperCase(),
       blocked: messages.ERR_DRM_PROTECTED,
     });
-  if (m.action === "download") return start(x, m);
+  if (m.action === "download") {
+    if (
+      m.batch &&
+      (!x.player || x.player.duration < 120 || stream(x) || isSub(x))
+    )
+      throw Error("ERR_UNSUPPORTED_FORMAT");
+    return start(x, m);
+  }
   if (m.action === "cancel") {
     const j = await jobFor("job:" + x.id);
     if (j?.downloadId && active(j.state))
@@ -266,11 +273,14 @@ async function handle(m) {
   throw Error("ERR_UNSUPPORTED_FORMAT");
 }
 chrome.runtime.onMessage.addListener((m, s, reply) => {
+  const manager =
+    s.url?.split("#")[0] === chrome.runtime.getURL("servers.html");
   if (
-    s.url !== chrome.runtime.getURL("index.html") ||
-    s.id !== chrome.runtime.id
+    s.id !== chrome.runtime.id ||
+    (!manager && s.url !== chrome.runtime.getURL("index.html"))
   )
     return false;
+  if (m?.batch && !manager) return false;
   handle(m).then(
     (data) => reply({ ok: true, data }),
     (e) => reply({ ok: false, error: problem(e) }),

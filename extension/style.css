@@ -294,3 +294,9 @@ footer {
   color: var(--accent);
   background: var(--tag);
 }
+footer:has(#multi:not([hidden])) #count {
+  font-size: 11px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}

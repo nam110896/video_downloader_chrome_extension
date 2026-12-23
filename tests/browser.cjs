@@ -24,7 +24,7 @@ const { chromium } = require("playwright"),
     /u.hostname.endsWith\("\.local"\) \|\|[\s\S]*?test\(u.hostname\)/,
     'u.hostname.endsWith(".local")',
   );
-  patch("downloads.js", /saveAs:\s*true/, "saveAs:false");
+  patch("downloads.js", /saveAs:\s*!m\.batch/, "saveAs:false");
   const mp4 = require("child_process").execFileSync("ffmpeg", [
     "-loglevel",
     "error",
@@ -38,9 +38,43 @@ const { chromium } = require("playwright"),
     "mp4",
     "-",
   ]);
+  const webmPath = path.join(dir, "demo.webm");
+  require("child_process").execFileSync("ffmpeg", [
+    "-loglevel",
+    "error",
+    "-f",
+    "lavfi",
+    "-i",
+    "color=s=320x180:r=1:d=125",
+    "-c:v",
+    "libvpx",
+    "-threads",
+    "1",
+    webmPath,
+  ]);
+  const demo = fs.readFileSync(webmPath);
   const server = http.createServer((req, res) => {
     const p = req.url;
     console.log("fixture", p);
+    if (p === "/phim/demo") {
+      res.setHeader("Content-Type", "text/html");
+      return res.end(
+        '<title>Demo</title><a href="/" class="btn3dsv active">DU</a><a href="/" class="btn3dsv">DU #2</a><a href="/" class="btn3dsv">HDX(ADS)</a><iframe width="500" height="320" src="/frame0"></iframe><script>const links=[...document.querySelectorAll("a")];links.forEach((a,i)=>a.onclick=e=>{e.preventDefault();links.forEach(l=>l.classList.remove("active"));a.classList.add("active");document.querySelector("iframe").src="/frame"+i})</script>',
+      );
+    }
+    if (p.startsWith("/frame")) {
+      res.setHeader("Content-Type", "text/html");
+      return res.end(
+        '<video preload="auto" width="400" height="260" src="/movie' +
+          p.slice(-1) +
+          '.webm"></video><video hidden src="/ad.webm" preload="none"></video>',
+      );
+    }
+    if (p.startsWith("/movie")) {
+      res.setHeader("Content-Type", "video/webm");
+      res.setHeader("Content-Length", demo.length);
+      return res.end(demo);
+    }
     if (p === "/" || p === "/player")
       res.setHeader("Content-Type", "text/html;charset=utf-8");
     if (p === "/")
@@ -83,6 +117,11 @@ const { chromium } = require("playwright"),
     res.end("ok");
   });
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  patch(
+    "servers.js",
+    /https:\/\/animevietsub\.zone/,
+    "http://127.0.0.1:" + server.address().port,
+  );
   let ctx;
   try {
     ctx = await chromium.launchPersistentContext(dir + "/profile", {
@@ -256,6 +295,48 @@ const { chromium } = require("playwright"),
       "MP4 bytes differ on disk",
     );
     console.log("MP4 exact bytes verified");
+    const target = await ctx.newPage();
+    await target.goto(
+      "http://127.0.0.1:" + server.address().port + "/phim/demo",
+    );
+    const parent = await sw.evaluate(
+      async () =>
+        (await chrome.tabs.query({})).find((t) => t.url?.endsWith("/phim/demo"))
+          .id,
+    );
+    const manager = await ctx.newPage();
+    manager.on("pageerror", (e) => errors.push(e.message));
+    await manager.goto(sw.url().replace("worker.js", "servers.html#" + parent));
+    await manager.locator("#scanAll").click();
+    await manager.waitForFunction(
+      () => !document.getElementById("scanAll").disabled,
+    );
+    console.log(
+      "Server results",
+      await manager.locator("article small").allTextContents(),
+    );
+    assert.equal(await manager.locator("article input:enabled").count(), 3);
+    for (const c of await manager.locator("article input").all())
+      await c.check();
+    await manager.locator("#saveAll").click();
+    await manager.waitForFunction(
+      () => document.getElementById("message").textContent.includes("Đã xử lý"),
+      null,
+      { timeout: 18000 },
+    );
+    console.log(
+      "Server downloads",
+      await manager.locator("article small").allTextContents(),
+    );
+    const batch = await sw.evaluate(async () =>
+      (await chrome.downloads.search({ state: "complete" })).filter((d) =>
+        d.url.includes("/movie"),
+      ),
+    );
+    assert.equal(batch.length, 3);
+    assert.equal(new Set(batch.map((d) => d.url)).size, 3);
+    assert(batch.every((d) => d.fileSize === demo.length));
+    console.log("Three independent servers OK");
     assert.deepEqual(errors, []);
     console.log(
       "Extension, iframe, popup, HLS, DASH, MP4, SRT and cancellation OK",
