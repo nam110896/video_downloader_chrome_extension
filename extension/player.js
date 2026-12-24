@@ -19,8 +19,37 @@ function readPlayers() {
       protected: !!v.mediaKeys,
       blob: src.startsWith("blob:"),
       url: /^https?:/.test(src) && src.length <= 16384 ? src : "",
+      tracks: [...v.querySelectorAll("track")]
+        .filter((t) => ["subtitles", "captions"].includes(t.kind))
+        .slice(0, 50)
+        .map((t) => ({
+          url: t.src,
+          lang: t.srclang.slice(0, 40),
+          label: t.label.slice(0, 120),
+        })),
     };
   });
+}
+// A <track> element names its language. It may not have been requested yet.
+function addTrack(items, t, frame) {
+  const url = t.url.split("#")[0];
+  const track = { lang: languageTag(t.lang), name: t.label };
+  const old = items.find((x) => isSub(x) && x.frame === frame && x.url === url);
+  if (old) old.track = track;
+  else if (items.length < 200) {
+    const u = new URL(url);
+    const ext = u.pathname.toLowerCase().match(/\.(srt|ttml|dfxp)$/)?.[1];
+    items.push({
+      id: crypto.randomUUID(),
+      url,
+      domain: u.host,
+      type: ext === "srt" ? "srt" : ext ? "ttml" : "vtt",
+      mime: "",
+      size: 0,
+      frame,
+      track,
+    });
+  }
 }
 async function scanPlayers(tabId) {
   if (!(await L.get({ enabled: true })).enabled) throw Error("ERR_DISABLED");
@@ -53,11 +82,17 @@ async function scanPlayers(tabId) {
       blob: 0,
       matched: 0,
       unmatched: 0,
+      tracks: 0,
       at: Date.now(),
     };
     for (const video of found) {
       if (!video.area) continue;
       summary.visible++;
+      for (const t of video.tracks || []) {
+        if (!publicAddress(t.url)) continue;
+        summary.tracks++;
+        addTrack(data.items, t, video.frame);
+      }
       if (video.blob) {
         summary.blob++;
         continue;

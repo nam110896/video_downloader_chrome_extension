@@ -65,6 +65,8 @@ const chrome = {
               progress: true,
               oneClick: true,
               turbo: true,
+              multi: true,
+              control: true,
             }),
           );
         },
@@ -241,12 +243,23 @@ function boot() {
   nativeHandler({
     state: "downloading",
     progress: 40,
-    stats: { speed: 1, done: 14, total: 20, threads: 8, tracks: [[4, 10], [10, 10]] },
+    stats: {
+      speed: 1,
+      done: 14,
+      total: 20,
+      threads: 8,
+      tracks: [
+        [4, 10],
+        [10, 10],
+      ],
+    },
   });
   await vm.runInContext("queue", ctx);
   assert.equal(job().tracks.video.state, "downloading");
   assert.equal(job().tracks.audio.state, "downloaded");
-  nativeHandler({ step: { step: "download", status: "failed", code: "ERR_VIDEO_DOWNLOAD" } });
+  nativeHandler({
+    step: { step: "download", status: "failed", code: "ERR_VIDEO_DOWNLOAD" },
+  });
   nativeHandler({
     state: "failed",
     error: {
@@ -296,10 +309,7 @@ function boot() {
   await vm.runInContext("queue", ctx);
   assert.equal(job().error, "ERR_COMPANION_DISCONNECTED");
   assert.equal(job().steps.at(-1).status, "failed");
-  assert.equal(
-    (await msg("diagnose")).data.tasks[0].companion,
-    "disconnected",
-  );
+  assert.equal((await msg("diagnose")).data.tasks[0].companion, "disconnected");
   // A Companion without details keeps the general code.
   await native();
   nativeHandler({ state: "failed" });
@@ -309,7 +319,7 @@ function boot() {
   const sent = nativeMessages.length;
   assert.equal(
     (await msg("download", master.id, { quality: "7" })).error,
-    "ERR_RENDITION_NOT_FOUND",
+    "ERR_QUALITY_NOT_FOUND",
   );
   assert.equal(nativeMessages.length, sent);
   await native();
@@ -327,6 +337,8 @@ function boot() {
   };
   for (const [reply, code] of [
     [{ ok: true, progress: true }, "ERR_COMPANION_UPDATE"],
+    [{ ok: true, turbo: true }, "ERR_COMPANION_UPDATE"],
+    [{ ok: true, multi: true }, "ERR_COMPANION_UPDATE"],
     [null, "ERR_COMPANION_DISCONNECTED"],
   ]) {
     chrome.runtime.sendNativeMessage = async () => {
@@ -338,7 +350,12 @@ function boot() {
     assert.equal((await msg("ping")).error, code);
   }
   chrome.runtime.connectNative = connect;
-  chrome.runtime.sendNativeMessage = async () => ({ ok: true, turbo: true });
+  chrome.runtime.sendNativeMessage = async () => ({
+    ok: true,
+    turbo: true,
+    multi: true,
+    control: true,
+  });
   assert((await msg("ping")).ok);
   assert((await msg("analyze", master.id)).ok);
   const tracks = vm.runInContext(
@@ -370,10 +387,21 @@ function boot() {
   assert.equal(data["job:" + id].state, "failed");
   assert.equal(data["job:" + id].error, "ERR_OUTPUT_INVALID");
   for (const [end, code] of [
-    [{ state: "interrupted", error: "NETWORK_FAILED", bytesReceived: 7, totalBytes: 90 }, "ERR_CHROME_DOWNLOAD_INTERRUPTED"],
+    [
+      {
+        state: "interrupted",
+        error: "NETWORK_FAILED",
+        bytesReceived: 7,
+        totalBytes: 90,
+      },
+      "ERR_CHROME_DOWNLOAD_INTERRUPTED",
+    ],
     [{ state: "interrupted", error: "SERVER_FORBIDDEN" }, "ERR_ACCESS_DENIED"],
     [{ state: "interrupted", error: "FILE_NO_SPACE" }, "ERR_DISK_FULL"],
-    [{ state: "interrupted", error: "SECRET" }, "ERR_CHROME_DOWNLOAD_INTERRUPTED"],
+    [
+      { state: "interrupted", error: "SECRET" },
+      "ERR_CHROME_DOWNLOAD_INTERRUPTED",
+    ],
     [{ state: "complete", exists: false, fileSize: 9 }, "ERR_OUTPUT_NOT_FOUND"],
   ]) {
     await msg("download", id);
@@ -487,8 +515,9 @@ function boot() {
   console.log("Detector, MIME, iframe, session restart, dedup, private IP OK");
 })();
 const { JSDOM } = require("jsdom");
-const c = vm.createContext({ DOMParser: new JSDOM("").window.DOMParser });
-vm.runInContext(fs.readFileSync("analysis.js", "utf8"), c);
+const c = vm.createContext({ Intl, DOMParser: new JSDOM("").window.DOMParser });
+for (const f of ["analysis.js", "subtitles.js"])
+  vm.runInContext(fs.readFileSync(f, "utf8"), c);
 assert.match(
   c.parseMedia(
     "hls",

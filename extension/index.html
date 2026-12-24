@@ -19,119 +19,133 @@
         />
       </svg>
       <div>
-        <h1>Video Stream Downloader</h1>
-        <span id="state">Đang kết nối…</span>
+        <h1>Video Downloader</h1>
+        <span id="state">Đang kết nối…</span><span id="count"></span>
       </div>
+      <button id="refresh" class="icon" title="Quét lại" aria-label="Quét lại">
+        <svg viewBox="0 0 20 20" aria-hidden="true">
+          <path d="M16 10a6 6 0 1 1-1.8-4.3M16 2.5v4h-4" />
+        </svg>
+      </button>
       <button
         id="settings"
+        class="icon"
         aria-controls="prefs"
         aria-expanded="false"
         title="Cài đặt"
         aria-label="Cài đặt"
       >
-        ⚙
+        <svg viewBox="0 0 20 20" aria-hidden="true">
+          <path d="M3 6h7m4 0h3M3 14h3m4 0h7M12 4v4M8 12v4" />
+        </svg>
       </button>
     </header>
-    <nav id="toolbar" aria-label="Nguồn video">
-      <button id="refresh" class="primary">Quét lại</button>
-      <select id="filter" aria-label="Lọc nguồn">
-        <option value="">Tất cả</option>
-        <option value="active">Đang tải</option>
-        <option value="sub">Phụ đề</option>
-        <option>MP4</option>
-        <option>HLS</option>
-        <option>DASH</option>
-        <option>WebM</option>
-        <option>MOV</option>
-        <option>M4V</option>
-      </select>
-      <button id="history" title="Lịch sử tải của Chrome">Lịch sử</button>
-      <button id="clear" title="Xóa nguồn trong tab này">Xóa danh sách</button>
-    </nav>
-    <section id="prefs" hidden>
-      <label>Tự động phát hiện<input type="checkbox" id="enabled" /></label>
+    <section id="prefs" hidden aria-label="Cài đặt">
       <label
-        >Số nguồn mỗi tab<input
-          type="number"
-          required
-          id="limit"
-          min="1"
-          max="200"
+        >Tự động phát hiện video<input type="checkbox" id="enabled"
       /></label>
       <label
-        >Thời gian lưu (phút)<input
-          type="number"
-          required
-          id="ttl"
-          min="1"
-          max="240"
-      /></label>
-      <label
-        >Số luồng tải HLS/DASH<select id="threads">
-          <option value="4">4 · máy hoặc mạng yếu</option>
-          <option value="8">8 · mặc định</option>
-          <option value="16">16 · mạng nhanh</option>
+        >Tốc độ tải<select id="threads">
+          <option value="4">Nhẹ · máy hoặc mạng yếu</option>
+          <option value="8">Vừa · nên dùng</option>
+          <option value="16">Nhanh · mạng khỏe</option>
         </select></label
       >
       <label
-        >Thêm chất lượng vào tên tệp<input type="checkbox" id="nameQuality"
+        >Ghi chất lượng vào tên tệp<input type="checkbox" id="nameQuality"
       /></label>
-      <button id="connect">Kiểm tra Companion</button>
-      <p>
-        Chỉ lưu nội dung được phép. URL sao chép có thể chứa mã truy cập riêng
-        tư.
-      </p>
+      <label
+        >Lưu MKV khi hình không hợp MP4<input type="checkbox" id="mkv"
+      /></label>
+      <details>
+        <summary>Nâng cao</summary>
+        <label
+          >Số nguồn mỗi tab<input
+            type="number"
+            required
+            id="limit"
+            min="1"
+            max="200"
+        /></label>
+        <label
+          >Thời gian lưu (phút)<input
+            type="number"
+            required
+            id="ttl"
+            min="1"
+            max="240"
+        /></label>
+        <button id="clear">Xóa danh sách nguồn</button>
+      </details>
+      <div class="row">
+        <button id="connect">Kiểm tra Companion</button>
+        <span id="version"></span>
+      </div>
+    </section>
+    <section id="notice" hidden aria-label="Cần cài Companion">
+      <p id="noticeText"></p>
+      <button id="noticeGuide" class="primary">Xem cách cài</button>
     </section>
     <div id="alert" role="status" aria-live="polite" hidden></div>
     <main id="list" aria-label="Danh sách nguồn">
       <p>Đang đọc danh sách…</p>
     </main>
-    <section id="panel" hidden aria-label="Chẩn đoán">
-      <h2>Live Stream Diagnostics</h2>
-      <button id="exportReport" class="primary">
-        Export Diagnostic Report (.txt)
-      </button>
-      <p>
-        Tự theo dõi tab khi video phát. Xuất TXT cho AI, không chứa URL hoặc
-        token.
-      </p>
-      <p id="liveStatus"></p>
-      <div id="liveCounts"></div>
-      <details>
-        <summary>Lịch sử playlist và lỗi</summary>
-        <div id="liveEvents"></div>
-      </details>
+    <section id="panel" hidden aria-label="Trợ giúp">
+      <h2>Trợ giúp</h2>
+      <ul>
+        <li>Không thấy video: bấm phát, chờ vài giây rồi bấm Quét lại.</li>
+        <li>Phim dạng HLS hoặc DASH cần Companion trên Windows.</li>
+        <li>Nội dung có DRM hoặc bị máy chủ từ chối thì không tải được.</li>
+      </ul>
       <div class="row">
-        <button id="measure" class="primary">Đo chi tiết và tải lại</button
-        ><button id="updateReport">Cập nhật</button
-        ><button id="copyReport">Sao chép báo cáo</button>
+        <button id="exportReport" class="primary">Lưu báo cáo lỗi</button
+        ><button id="guide">Hướng dẫn cài đặt</button>
       </div>
+      <p>Báo cáo là tệp TXT, không chứa địa chỉ web, token hay cookie.</p>
       <p id="diagStatus" role="status">Đang kiểm tra…</p>
       <p id="hints"></p>
-      <div id="metrics"></div>
-      <details>
-        <summary>Phản hồi gần đây · tối đa 12 mục</summary>
-        <div id="recent"></div>
+      <details id="technical">
+        <summary>Thông số kỹ thuật</summary>
+        <p id="liveStatus"></p>
+        <div id="liveCounts"></div>
+        <details>
+          <summary>Lịch sử playlist và lỗi</summary>
+          <div id="liveEvents"></div>
+        </details>
+        <div class="row">
+          <button id="measure" class="primary">Đo chi tiết và tải lại</button
+          ><button id="updateReport">Cập nhật</button
+          ><button id="copyReport">Sao chép báo cáo</button>
+        </div>
+
+        <div id="metrics"></div>
+        <details>
+          <summary>Phản hồi gần đây · tối đa 12 mục</summary>
+          <div id="recent"></div>
+        </details>
+        <p>
+          Đo trong 10 phút trên tab này, kể cả khi đóng popup. Số liệu tính theo
+          sự kiện, không phải số phim. Bộ lọc cũng loại HTML và tài nguyên khác.
+          Quyền tổng quát không xác nhận từng CDN.
+        </p>
+        <button id="resetReport">Dừng và xóa báo cáo</button>
       </details>
-      <p>
-        Đo trong 10 phút trên tab này, kể cả khi đóng popup. Số liệu tính theo
-        sự kiện, không phải số phim. Bộ lọc cũng loại HTML và tài nguyên khác.
-        Quyền tổng quát không xác nhận từng CDN.
-      </p>
-      <button id="resetReport">Dừng và xóa báo cáo</button>
     </section>
     <footer>
-      <button id="diagnostics" aria-controls="panel" aria-expanded="false">
-        Chẩn đoán</button
-      ><button id="exportQuick" title="Export Diagnostic Report">
-        Xuất TXT</button
-      ><button id="record">VIDEO RECORDER</button
-      ><button id="multi" hidden>3 server</button><span id="count"></span
-      ><span id="version"></span>
+      <button id="record" title="Ghi hình và tiếng của tab này">
+        Ghi màn hình</button
+      ><button id="merge" title="Ghép tệp hình và tệp tiếng có sẵn trên máy">
+        Ghép tệp</button
+      ><button id="history" title="Lịch sử tải của Chrome">Đã tải</button
+      ><button id="multi" hidden>3 server</button
+      ><button id="diagnostics" aria-controls="panel" aria-expanded="false">
+        Trợ giúp
+      </button>
     </footer>
     <script src="shared.js"></script>
     <script src="tasks.js"></script>
     <script src="analysis.js"></script>
+    <script src="subtitles.js"></script>
     <script src="panel.js"></script>
     <script src="ui.js"></script>
   </body>

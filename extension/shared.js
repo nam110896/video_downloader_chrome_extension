@@ -9,11 +9,35 @@ const messages = {
     "Nguồn không được hỗ trợ. Hãy thử một bản video khác.",
   ERR_DRM_PROTECTED: "Có dấu hiệu mã hóa. Chỉ sử dụng nguồn không được bảo vệ.",
   ERR_DOWNLOAD_FAILED:
-    "Tải không thành công nhưng chưa rõ nguyên nhân. Bấm Xuất TXT để lấy báo cáo, rồi thử lại.",
+    "Tải không thành công nhưng chưa rõ nguyên nhân. Lưu báo cáo lỗi trong Trợ giúp, rồi thử lại.",
   ERR_MANIFEST_FETCH:
     "Không tải được playlist. Phát lại video để làm mới nguồn rồi thử lại.",
   ERR_MANIFEST_PARSE:
-    "Không hiểu nội dung playlist. Bấm Phân tích để xem chi tiết hoặc chọn nguồn khác.",
+    "Không hiểu nội dung playlist. Phát lại video hoặc chọn nguồn khác.",
+  ERR_QUALITY_NOT_FOUND:
+    "Playlist không còn chất lượng đã chọn. Bấm Đọc lại rồi chọn lại.",
+  ERR_AUDIO_NOT_FOUND:
+    "Không tìm thấy track tiếng mà playlist khai báo. Bấm Đọc lại hoặc chọn track khác.",
+  ERR_AUDIO_INCOMPATIBLE:
+    "Track tiếng đã chọn không thuộc chất lượng này. Chọn chất lượng khác hoặc để tiếng Tự động.",
+  ERR_OUTPUT_VIDEO_MISSING:
+    "Tệp sau khi ghép không có hình nên không được lưu. Thử chất lượng khác.",
+  ERR_SUBTITLE_NOT_FOUND:
+    "Không còn phụ đề đã chọn. Bấm Đọc lại hoặc Quét lại.",
+  ERR_TRANSCRIPT_NOT_FOUND:
+    "Phụ đề này không có lời thoại để xuất. Chọn track khác.",
+  ERR_SUBTITLE_ACCESS_DENIED:
+    "Máy chủ từ chối phụ đề này. Dùng chức năng tải của trang nếu có.",
+  ERR_SUBTITLE_DOWNLOAD_FAILED:
+    "Không tải hoặc lưu được phụ đề. Bật phụ đề trên trang, quét lại rồi thử lại.",
+  ERR_SUBTITLE_PARSE_FAILED:
+    "Nội dung không phải phụ đề hợp lệ. Chọn track khác.",
+  ERR_SUBTITLE_CONVERSION_FAILED:
+    "Không chuyển được định dạng mà giữ đủ nội dung. Thử tải định dạng gốc.",
+  ERR_SUBTITLE_UNSUPPORTED:
+    "Kiểu đóng gói phụ đề này chưa được hỗ trợ. Chọn track khác.",
+  ERR_SUBTITLE_OUTPUT_INVALID:
+    "Tệp phụ đề đã lưu không đúng. Kiểm tra dung lượng trống rồi thử lại.",
   ERR_RENDITION_NOT_FOUND:
     "Playlist không còn chất lượng hoặc track đã chọn. Bấm Đọc lại rồi chọn lại.",
   ERR_VIDEO_DOWNLOAD:
@@ -21,7 +45,7 @@ const messages = {
   ERR_AUDIO_DOWNLOAD:
     "Không tải được dữ liệu tiếng. Phát lại video rồi bấm Thử lại.",
   ERR_CHROME_DOWNLOAD_INTERRUPTED:
-    "Chrome ngắt lượt tải. Kiểm tra mạng và Lịch sử tải rồi thử lại.",
+    "Chrome ngắt lượt tải. Kiểm tra mạng và mục Đã tải rồi thử lại.",
   ERR_REDIRECT_BLOCKED:
     "Máy chủ chuyển hướng sang địa chỉ khác. Companion không đi theo để bảo vệ máy. Chọn nguồn khác.",
   ERR_URL_EXPIRED:
@@ -31,7 +55,7 @@ const messages = {
   ERR_MUX_FAILED:
     "Không ghép được hình và tiếng thành MP4. Thử chất lượng khác.",
   ERR_CONTAINER_UNSUPPORTED:
-    "Codec của nguồn không lưu được trong MP4 nếu không mã hóa lại. Thử chất lượng khác.",
+    "Codec của nguồn không lưu được trong MP4 nếu không mã hóa lại. Bật Lưu MKV trong Cài đặt hoặc chọn chất lượng khác.",
   ERR_OUTPUT_NOT_FOUND:
     "Không thấy tệp sau khi tải. Kiểm tra phần mềm diệt virus và thư mục Downloads.",
   ERR_OUTPUT_INVALID:
@@ -48,9 +72,9 @@ const messages = {
   ERR_STORAGE_FAILED:
     "Không truy cập được bộ nhớ. Xóa danh sách cũ rồi thử lại.",
   ERR_COMPANION_UPDATE:
-    "Companion đang dùng là bản cũ. Hãy thay thư mục Windows bằng bản trong gói Full 1.7.1.",
+    "Companion đang dùng là bản cũ. Hãy thay thư mục Windows bằng bản trong gói Full 1.9.0.",
   ERR_COMPANION_DISCONNECTED:
-    "Chưa kết nối Companion. Mở Companion.exe và đăng ký ID tiện ích.",
+    "Chưa kết nối Companion. Mở Windows\\Companion.exe và bấm Kết nối với Chrome.",
   ERR_INVALID_MEDIA_URL: "Nguồn không còn hợp lệ. Quét lại tab đang phát.",
   ERR_BUSY: "Tác vụ đang chạy. Đợi hoàn tất hoặc hủy trước khi tải lại.",
   ERR_COPY: "Không sao chép được. Kiểm tra quyền clipboard.",
@@ -115,6 +139,6 @@ function transition(job, state, props = {}) {
     throw Error("ERR_DOWNLOAD_FAILED");
   return { ...job, ...props, state, updated: Date.now() };
 }
-const isSub = (x) => ["vtt", "srt"].includes(x.type);
+const isSub = (x) => ["vtt", "srt", "ttml"].includes(x.type);
 const stream = (x) => ["hls", "dash"].includes(x.type);
 const identity = (x) => JSON.stringify([x.frame ?? 0, x.type, x.url]);

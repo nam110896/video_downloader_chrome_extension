@@ -15,6 +15,7 @@ const REASONS = {
   codec_changed: "codec thay đổi sau khi ghép",
   no_duration: "không có thời lượng",
   no_size: "không có kích thước hình",
+  size_changed: "độ phân giải thay đổi sau khi ghép",
   discontinuity: "playlist có EXT-X-DISCONTINUITY",
   byterange: "playlist chia theo byte",
   gap: "playlist thiếu đoạn",
@@ -65,7 +66,7 @@ const FIELDS = {
   kind: word(["master", "media", "dash", "hls", "mp4", "webm", "mov", "m4v"]),
   mode: word(["separate", "unknown"]),
   backend: word(["companion", "chrome"]),
-  container: word(["mp4", "m4a"]),
+  container: word(["mp4", "mkv", "m4a"]),
   track: word(["video", "audio"]),
   stage: (v) => typeof v === "string" && Object.hasOwn(PLACES, v),
   reason: (v) => typeof v === "string" && Object.hasOwn(REASONS, v),
@@ -161,7 +162,13 @@ function taskReport(job, type) {
     failure: job.failure ? safeFields(job.failure) : null,
     output:
       q?.phase === "verified"
-        ? { width: q.width, height: q.height, audio: q.audio === true }
+        ? {
+            width: q.width,
+            height: q.height,
+            audio: q.audio === true,
+            audioConverted: q.converted === true,
+            declaredHeight: q.declared || null,
+          }
         : null,
     steps: STEPS.flatMap((name, i) =>
       (job.steps || [])
@@ -176,5 +183,28 @@ function taskReport(job, type) {
           ...safeFields(s),
         })),
     ),
+  };
+}
+const LANGUAGE = /^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8}){0,4}$/;
+const pick = (v, list) => (list.includes(v) ? v : null);
+function trackReport(t) {
+  return {
+    language: LANGUAGE.test(t.lang || "") ? t.lang : null,
+    source: pick(t.format, ["hls", "vtt", "srt", "ttml", "mp4"]),
+    origin: Object.hasOwn(TRACK_KINDS, t.kind) ? t.kind : "UNKNOWN",
+    transcript: t.disabled ? "unsupported" : "from_subtitle",
+  };
+}
+function exportReport(r) {
+  return {
+    state: pick(r.state, ["running", "completed", "failed"]),
+    results: (r.rows || []).slice(0, 100).map((v) => ({
+      ...trackReport(v),
+      source: pick(v.source, ["vtt", "srt", "ttml"]),
+      output: Object.hasOwn(SUB_FORMATS, v.output || "") ? v.output : null,
+      error: Object.hasOwn(messages, v.error || "") ? v.error : null,
+      cues: whole(v.cues, 1e6) ? v.cues : 0,
+      skippedCues: whole(v.skipped, 1e6) ? v.skipped : 0,
+    })),
   };
 }

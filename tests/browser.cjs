@@ -197,8 +197,10 @@ const { chromium } = require("playwright"),
       return ui;
     }
     let ui = await popup();
-    assert.equal(await ui.locator("article").count(), 5);
+    // The subtitle is listed inside the videos of its frame.
+    assert.equal(await ui.locator("article").count(), 4);
     await ui.locator("#diagnostics").click();
+    await ui.locator("#technical > summary").click();
     await ui.locator("#measure").click();
     await ui.waitForFunction(() => lastReport?.active === true);
     await p.waitForTimeout(1500);
@@ -241,15 +243,22 @@ const { chromium } = require("playwright"),
     assert.equal(scan.scan.matched, 1);
     assert.equal(scan.scan.videos, 2);
     assert(!JSON.stringify(scan).includes("clip?"));
+    const unfold = () =>
+      ui.evaluate(() => {
+        moreOpen = true;
+        render();
+      });
+    await unfold();
     for (const [label, q] of [
       ["HLS", "720p"],
       ["DASH", "1080p"],
     ]) {
       const card = ui.locator("article").filter({ hasText: label });
-      await card.getByText("Phân tích", { exact: true }).click();
-      await card.locator("select").waitFor({ timeout: 4000 });
+      await card.getByText("Chọn chất lượng", { exact: true }).click();
+      const quality = card.getByLabel("Chất lượng video");
+      await quality.waitFor({ timeout: 4000 });
       assert(
-        (await card.locator("select option").first().textContent()).includes(q),
+        (await quality.locator("option").first().textContent()).includes(q),
       );
     }
     const card = (text) => ui.locator("article").filter({ hasText: text });
@@ -271,11 +280,18 @@ const { chromium } = require("playwright"),
     await status("slow.mp4", "downloading");
     await ui.close();
     ui = await popup();
+    await unfold();
     await card("slow.mp4").getByText("Hủy tải").click();
     await status("slow.mp4", "cancelled");
     await card("clip").getByText("Tải MP4").click();
     await status("clip", "completed");
-    await card("vi.vtt").getByText("Lưu SRT").click();
+    await ui.evaluate(() =>
+      request(
+        "download",
+        items.find((x) => x.url.endsWith("vi.vtt")),
+        { srt: true },
+      ),
+    );
     await status("vi.vtt", "completed");
     const downloads = await sw.evaluate(() =>
       chrome.downloads.search({ state: "complete" }),

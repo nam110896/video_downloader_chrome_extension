@@ -202,15 +202,29 @@ async function inspect(action = "diagnose") {
   showReport({ ...result, messaging: true });
   return true;
 }
+const openGuide = () =>
+  chrome.tabs.create({ url: chrome.runtime.getURL("setup.html") });
+async function exportReport() {
+  if (!(await inspect()))
+    notify("Worker không phản hồi; xuất báo cáo lỗi kết nối.");
+  const a = document.createElement("a");
+  a.href = "data:text/plain;charset=utf-8," + encodeURIComponent(reportText());
+  a.download =
+    "VSD-Diagnostic-" + new Date().toISOString().replace(/[:.]/g, "-") + ".txt";
+  document.body.append(a);
+  a.click();
+  a.remove();
+}
 function setupPanel() {
   bind($("diagnostics"), async () => {
     const open = $("panel").hidden;
     $("panel").hidden = !open;
-    $("diagnostics").textContent = open ? "Trở lại" : "Chẩn đoán";
+    $("diagnostics").textContent = open ? "Trở lại" : "Trợ giúp";
     $("diagnostics").setAttribute("aria-expanded", String(open));
     $("list").hidden = open;
-    $("toolbar").hidden = open;
+    $("refresh").hidden = open;
     $("settings").hidden = open;
+    $("notice").hidden = true;
     $("prefs").hidden = true;
     $("settings").setAttribute("aria-expanded", "false");
     if (open) await inspect();
@@ -222,22 +236,8 @@ function setupPanel() {
   });
   bind($("updateReport"), () => inspect());
   bind($("resetReport"), () => inspect("traceClear"));
-  const exportReport = async () => {
-    if (!(await inspect()))
-      notify("Worker không phản hồi; xuất báo cáo lỗi kết nối.");
-    const a = document.createElement("a");
-    a.href =
-      "data:text/plain;charset=utf-8," + encodeURIComponent(reportText());
-    a.download =
-      "VSD-Diagnostic-" +
-      new Date().toISOString().replace(/[:.]/g, "-") +
-      ".txt";
-    document.body.append(a);
-    a.click();
-    a.remove();
-  };
   bind($("exportReport"), exportReport);
-  bind($("exportQuick"), exportReport);
+  bind($("guide"), openGuide);
   setInterval(async () => {
     if ($("panel").hidden || refreshing) return;
     refreshing = true;
