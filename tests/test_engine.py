@@ -1,4 +1,5 @@
-import io,os,sys,struct,json,tempfile,subprocess,unittest,time
+import io,os,socket,sys,struct,json,tempfile,threading,subprocess,unittest,time
+from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch,MagicMock
 from urllib.parse import urlsplit
@@ -7,7 +8,322 @@ os.environ['QT_QPA_PLATFORM']='offscreen'
 import engine as e,main
 from PySide6.QtWidgets import QApplication
 
+def box(kind,body=b'',size=None):
+    return struct.pack('>I',8+len(body) if size is None else size)+kind+body
+
+def sample(entry):
+    stsd=box(b'stsd',struct.pack('>II',0,1)+entry)
+    for kind in (b'stbl',b'minf',b'mdia',b'trak',b'moov'):
+        stsd=box(kind,stsd)
+    return box(b'ftyp',b'isom')+stsd
+
 class Tests(unittest.TestCase):
+    def tearDown(self):
+        e.shared.clear();e.shared.limit=e.shared.ceiling;e.shared.working.clear()
+
+    def test_tags(self):
+        def load(tag):
+            with patch.object(e,'get',return_value=f'#EXTM3U\n{tag}\na.ts\n#EXT-X-ENDLIST'.encode()):
+                return e.hls('https://example.org/a.m3u8','0')
+        self.assertEqual(load('#EXT-X-DISCONTINUITY-SEQUENCE:0'),[['https://example.org/a.ts']])
+        for tag in ('DISCONTINUITY','BYTERANGE:10@0','GAP','PART:DURATION=1','PART-INF:PART-TARGET=1','PRELOAD-HINT:TYPE=PART'):
+            with self.assertRaises(e.Problem,msg=tag):
+                load('#EXT-X-'+tag)
+
+    def test_protection(self):
+        noise=b'..pssh..encv..enca..sinf'
+        clear=[box(b'styp',b'msdh')+box(b'moof',box(b'mfhd',bytes(8)))+box(b'mdat',noise),
+               sample(box(b'avc1',bytes(78)))+box(b'mdat',noise),
+               box(b'ftyp')+struct.pack('>I4sQ',1,b'mdat',16+len(noise))+noise,
+               box(b'mdat',noise,size=0),
+               (b'G'+noise.ljust(187,b'.'))*3,b'ID3'+noise,b'\xff\xf1'+noise]
+        for data in clear:
+            self.assertFalse(e.protected(data),data[:40])
+        locked=[box(b'moov',box(b'pssh')),box(b'moof',box(b'pssh')),box(b'pssh'),
+                sample(box(b'encv',bytes(78))),sample(box(b'enca',bytes(28))),
+                sample(box(b'avc1',bytes(78)+box(b'sinf'))),
+                b'\0\0\0\0\0\0\0\0'+noise]
+        for data in locked:
+            self.assertTrue(e.protected(data),data[:40])
+        for data in (box(b'moov',size=7),box(b'moov',size=99),box(b'moov',box(b'trak',size=2)),
+                     struct.pack('>I4sQ',1,b'mdat',0),box(b'moof')+box(b'mdat',b'x',size=2**31)):
+            with self.assertRaisesRegex(e.Problem,'hỏng'):
+                e.protected(data)
+        deep=b''
+        for _ in range(50):
+            deep=box(b'moov',deep)
+        with self.assertRaises(e.Problem):
+            e.protected(deep)
+
+    def test_real_encryption(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for name,extra in (('clear',[]),('cenc',['-encryption_scheme','cenc-aes-ctr','-encryption_key','00112233445566778899aabbccddeeff','-encryption_kid','00112233445566778899aabbccddeeff'])):
+                f=Path(folder)/(name+'.mp4')
+                subprocess.run(['ffmpeg','-loglevel','error','-f','lavfi','-i','color=s=64x64:d=1','-c:v','libx264',*extra,str(f)],check=True)
+                self.assertEqual(bool(e.protected(f.read_bytes())),name=='cenc')
+
+    def test_addresses(self):
+        def resolve(*ips):
+            rows=[(socket.AF_INET6 if ':' in ip else socket.AF_INET,1,6,'',(ip,443)) for ip in ips]
+            with patch.object(e.socket,'getaddrinfo',return_value=rows):
+                return e.target('https://example.org/a')[2]
+        self.assertEqual(resolve('2606:4700::1','2606:4700::2','2606:4700::3','8.8.8.8','8.8.8.8'),['2606:4700::1','8.8.8.8','2606:4700::2'])
+        for bad in ('127.0.0.1','10.0.0.1','fe80::1','::1','2002:7f00:1::1'):
+            with self.assertRaises(e.Problem,msg=bad):
+                resolve('8.8.8.8',bad)
+
+    def serve(self,reply):
+        seen=[]
+        class Handler(BaseHTTPRequestHandler):
+            protocol_version='HTTP/1.1'
+            def do_GET(self):
+                seen.append((self.path,self.client_address[1],dict(self.headers)))
+                reply(self)
+            def log_message(self,*args):
+                pass
+        server=ThreadingHTTPServer(('127.0.0.1',0),Handler)
+        server.daemon_threads=True
+        threading.Thread(target=server.serve_forever,daemon=True).start()
+        self.addCleanup(server.server_close);self.addCleanup(server.shutdown)
+        port=server.server_address[1]
+        for name,value in (('check',lambda u:(urlsplit(u),port)),('target',lambda u:(urlsplit(u),port,['127.0.0.1']))):
+            p=patch.object(e,name,side_effect=value);p.start();self.addCleanup(p.stop)
+        p=patch.object(e.Pool,'pause');p.start();self.addCleanup(p.stop)
+        return seen
+
+    def test_reuse(self):
+        def reply(h):
+            body=h.path.encode()
+            h.send_response(200)
+            if h.path=='/chunked':
+                h.send_header('Transfer-Encoding','chunked');h.end_headers()
+                h.wfile.write(b'%x\r\n%s\r\n0\r\n\r\n'%(len(body),body))
+                return
+            h.send_header('Content-Length',str(len(body)));h.end_headers();h.wfile.write(body)
+            if h.path=='/drop':
+                h.close_connection=True  # Close without announcing it.
+        seen=self.serve(reply)
+        for path in ('/1','/chunked','/2','/drop','/3','/4'):
+            self.assertEqual(e.get('http://example.org'+path),path.encode())
+        ports=[p for _,p,_ in seen]
+        self.assertEqual(len(set(ports[:4])),1)
+        self.assertNotEqual(ports[3],ports[4]);self.assertEqual(ports[4],ports[5])
+        with self.assertRaisesRegex(e.Problem,'quá lớn'):
+            e.get('http://example.org/long',2)
+        self.assertFalse(any(e.shared.idle.values()))
+
+    def test_denied(self):
+        def reply(h):
+            h.send_response(int(h.path[1:]));h.send_header('Content-Length','0');h.end_headers()
+        seen=self.serve(reply)
+        for code in (401,403):
+            with self.assertRaisesRegex(e.Problem,f'Máy chủ từ chối .HTTP {code}.*nhà cung cấp'):
+                e.get(f'http://example.org/{code}')
+        self.assertEqual([p for p,_,_ in seen],['/401','/403'])
+        self.assertFalse({'cookie','referer','origin','authorization'}&{k.lower() for _,_,h in seen for k in h})
+        with self.assertRaises(e.Problem):
+            e.get('http://example.org/503')
+        self.assertEqual(len(seen),2+e.ATTEMPTS)
+
+    def media_server(self,folder,before=lambda h,name:False):
+        def reply(h):
+            name=Path(urlsplit(h.path).path).name
+            if before(h,name):
+                return
+            body=(folder/name).read_bytes()
+            h.send_response(200);h.send_header('Content-Length',str(len(body)));h.end_headers()
+            h.wfile.write(body)
+        return self.serve(reply)
+
+    def make_hls(self,d,audio=False,seconds=20):
+        # Many short segments. A tone keeps the audio samples distinct.
+        common=['-f','hls','-hls_time','1','-hls_list_size','0']
+        subprocess.run(['ffmpeg','-loglevel','error','-f','lavfi','-i',f'testsrc=s=160x90:r=5:d={seconds}','-c:v','libx264','-preset','ultrafast','-g','5',*common,str(d/'v.m3u8')],check=True)
+        if not audio:
+            return 'v.m3u8'
+        subprocess.run(['ffmpeg','-loglevel','error','-f','lavfi','-i',f'sine=d={seconds}','-c:a','aac',*common,str(d/'a.m3u8')],check=True)
+        (d/'m.m3u8').write_text('#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="A",DEFAULT=YES,URI="a.m3u8"\n#EXT-X-STREAM-INF:BANDWIDTH=1,RESOLUTION=160x90,AUDIO="a"\nv.m3u8\n')
+        return 'm.m3u8'
+
+    def job(self,name,**extra):
+        return dict(type='hls',url='http://example.org/'+name+'?token=SECRET',quality='auto',**extra)
+
+    def test_parallel(self):
+        with tempfile.TemporaryDirectory() as folder:
+            d=Path(folder);out=d/'out';out.mkdir();name=self.make_hls(d,audio=True)
+            lock=threading.Lock();now=[0,0];kinds=set()
+            def slow(h,name):
+                if name.endswith('.ts'):
+                    with lock:
+                        now[0]+=1;now[1]=max(now)
+                    # Later segments answer first, so order must come from the writer.
+                    time.sleep(.09 if int(name[1:-3])%2==0 else .03)
+                    with lock:
+                        now[0]-=1
+                return False
+            seen=self.media_server(d,slow)
+            merged=[];real=e.merge
+            def check(streams,part,*args):
+                for i,urls in enumerate(streams):
+                    want=b''.join((d/Path(urlsplit(u).path).name).read_bytes() for u in urls)
+                    merged.append(part.path(i).read_bytes()==want)
+                return real(streams,part,*args)
+            stats=[];times={}
+            for threads in ('4','16'):
+                now[1]=0;begin=time.monotonic()
+                with patch.object(e,'merge',side_effect=check):
+                    dest=e.save(self.job(name,threads=threads),out/f'{threads}.mp4',lambda p,t,s=None:stats.append(s),lambda:False)
+                times[threads]=time.monotonic()-begin
+                self.assertTrue(dest.is_file())
+                self.assertTrue(1<now[1]<=int(threads),now)
+            self.assertEqual(merged,[True]*4)
+            done=[s for s in stats if s]
+            self.assertTrue(any(s['done']==s['total'] and s['speed']>0 for s in done))
+            order=[p[1:2] for p,_,_ in seen if '.ts' in p][:8]
+            self.assertEqual(set(order),{'v','a'})
+            self.assertEqual([f.name for f in sorted(out.iterdir())],['16.mp4','4.mp4'])
+
+    def test_slow_down(self):
+        with tempfile.TemporaryDirectory() as folder:
+            d=Path(folder);out=d/'out';out.mkdir();name=self.make_hls(d)
+            failed=set();lock=threading.Lock()
+            def busy(h,name):
+                with lock:
+                    first=name in ('v3.ts','v7.ts') and name not in failed
+                    failed.add(name)
+                if first:
+                    h.send_response(429 if name=='v3.ts' else 503);h.send_header('Retry-After','7');h.send_header('Content-Length','0');h.end_headers()
+                return first
+            self.media_server(d,busy)
+            pools=[];real=e.Pool.__init__
+            def init(pool,*a):
+                real(pool,*a);pools.append(pool)
+            with patch.object(e.Pool,'__init__',init):
+                e.save(self.job(name,threads='8'),out/'x.mp4',lambda *a:None,lambda:False)
+            self.assertTrue((out/'x.mp4').is_file())
+            self.assertEqual(pools[0].limit,4)
+            self.assertIn(7,[c.args[0] for c in e.Pool.pause.call_args_list])
+            pool=e.Pool(8);pool.slower();pool.slower();self.assertEqual(pool.limit,4)
+            for _ in range(40*9):pool.faster()
+            self.assertEqual(pool.limit,8)
+
+    def test_resume(self):
+        with tempfile.TemporaryDirectory() as folder:
+            d=Path(folder);out=d/'out';out.mkdir();name=self.make_hls(d)
+            deny=[True]
+            def refuse(h,name):
+                if name=='v12.ts' and deny[0]:
+                    time.sleep(.2)
+                    h.send_response(403);h.send_header('Content-Length','0');h.end_headers()
+                    return True
+                return False
+            seen=self.media_server(d,refuse)
+            with self.assertRaisesRegex(e.Refused,'HTTP 403'):
+                e.save(self.job(name),out/'x.mp4',lambda *a:None,lambda:False)
+            self.assertEqual(sum('v12.ts' in p for p,_,_ in seen),1)
+            [part]=out.iterdir()
+            self.assertRegex(part.name,e.Part.PATTERN)
+            for f in part.iterdir():
+                self.assertNotIn(b'SECRET',f.read_bytes());self.assertNotIn(b'example.org',f.read_bytes())
+            self.assertEqual(json.loads((part/'state.json').read_text())[0][0],12)
+            # Bytes written after the last checkpoint are dropped, not trusted.
+            with (part/'0.bin').open('ab') as f:
+                f.write(b'partial')
+            deny[0]=False;seen.clear();stats=[]
+            e.save(self.job(name),out/'x.mp4',lambda p,t,s=None:stats.append(s),lambda:False)
+            again=[p for p,_,_ in seen if '.ts' in p]
+            self.assertEqual(sorted(int(Path(urlsplit(p).path).stem[1:]) for p in again),list(range(12,20)))
+            self.assertEqual(stats[0]['resumed'],12)
+            self.assertEqual([f.name for f in out.iterdir()],['x.mp4'])
+            info=json.loads(subprocess.check_output(['ffprobe','-v','error','-count_packets','-show_entries','stream=nb_read_packets','-of','json',str(out/'x.mp4')]))
+            self.assertEqual(info['streams'][0]['nb_read_packets'],'100')
+
+    def test_cancel_and_pause(self):
+        with tempfile.TemporaryDirectory() as folder:
+            d=Path(folder);out=d/'out';out.mkdir();name=self.make_hls(d)
+            hang=threading.Event();self.addCleanup(hang.set);stuck=[True]
+            def wait(h,name):
+                if name=='v5.ts' and stuck[0]:
+                    hang.wait(20);return True
+                return False
+            seen=self.media_server(d,wait)
+            stop=threading.Event();threading.Timer(1,stop.set).start()
+            begin=time.monotonic()
+            with self.assertRaisesRegex(e.Problem,'Đã hủy'):
+                e.save(self.job(name),out/'x.mp4',lambda *a:None,stop.is_set)
+            self.assertLess(time.monotonic()-begin,3)
+            self.assertEqual(list(out.iterdir()),[])
+            stuck[0]=False;seen.clear();rest=threading.Event();texts=[]
+            def report(p,text,stats=None):
+                texts.append(text)
+                if stats and stats['paused']:
+                    counts.append(len(seen))
+            counts=[];rest.set();threading.Timer(1.5,rest.clear).start()
+            e.save(self.job(name),out/'x.mp4',report,lambda:False,paused=rest.is_set)
+            self.assertTrue(any('Đã tạm dừng' in t for t in texts))
+            self.assertGreaterEqual(len(counts),2);self.assertEqual(set(counts),{1})
+            self.assertTrue((out/'x.mp4').is_file())
+
+    def test_leftovers(self):
+        with tempfile.TemporaryDirectory() as folder:
+            d=Path(folder);old=time.time()-2*e.Part.KEEP
+            def make(name,files):
+                p=d/name;p.mkdir()
+                for f in files:
+                    (p/f).write_bytes(b'x');os.utime(p/f,(old,old))
+                os.utime(p,(old,old));return p
+            mine=make('.vsd-'+'a'*24+'.part',['lock','state.json','0.bin'])
+            foreign=make('.vsd-'+'b'*24+'.part',['lock','holiday.jpg'])
+            other=make('.vsd-notes.part',['0.bin'])
+            fresh=make('.vsd-'+'c'*24+'.part',['lock','0.bin']);os.utime(fresh/'0.bin')
+            part=e.Part(d,[['https://example.org/a.ts']])
+            self.assertFalse(mine.exists())
+            self.assertTrue(foreign.exists() and other.exists() and fresh.exists())
+            with self.assertRaisesRegex(e.Problem,'đang được tải'):
+                e.Part(d,[['https://example.org/a.ts']])
+            part.discard();self.assertFalse(part.folder.exists())
+
+    def test_drift(self):
+        s=lambda start,length:dict(start_time=str(start),duration=str(length))
+        self.assertEqual(e.drift(s(0,100),s(0.02,101)),0)
+        self.assertEqual(e.drift(s(0,100),s(0,90)),10)
+        self.assertEqual(e.drift(s(0,100),s(1.2,99)),1.2)
+        self.assertEqual(e.drift({},s(0,1)),0)
+
+    def test_options(self):
+        def send(**extra):
+            m=dict(action='download',url='https://example.org/a.m3u8',type='hls',quality='auto',title='T',**extra)
+            b=json.dumps(m).encode();return main.receive(io.BytesIO(struct.pack('<I',len(b))+b))==m
+        self.assertTrue(send() and send(threads='16',naming='quality'))
+        for bad in (dict(threads='64'),dict(threads=8),dict(naming='../x'),dict(extra='1')):
+            with self.assertRaises(ValueError):
+                send(**bad)
+        with tempfile.TemporaryDirectory() as folder:
+            app=QApplication.instance() or QApplication([])
+            d=Path(folder);name=self.make_hls(d,seconds=2);out=d/'out';out.mkdir();self.media_server(d)
+            w=main.Window(dict(self.job(name,naming='quality'),title='Phim thử'))
+            w.begin(main.auto_destination('Phim thử',out))
+            self.assertTrue(w.task.wait(20000))
+            for _ in range(5):app.processEvents()
+            self.assertEqual([f.name for f in out.iterdir()],['Phim thử 90p.mp4'])
+            self.assertEqual(w.task.dest.name,'Phim thử 90p.mp4')
+            w.close()
+
+    def test_fallback(self):
+        seen=self.serve(lambda h:(h.send_response(200),h.send_header('Content-Length','2'),h.send_header('Connection','close'),h.end_headers(),h.wfile.write(b'ok')))
+        port=e.target('http://example.org/')[1]
+        real=socket.create_connection;tried=[]
+        def dial(address,timeout=None):
+            tried.append((address[0],timeout))
+            if address[0]!='127.0.0.1':
+                raise OSError('unreachable')
+            return real(address,timeout)
+        with patch.object(e,'target',side_effect=lambda u:(urlsplit(u),port,['2606:4700::1','127.0.0.1'])),patch.object(e.socket,'create_connection',side_effect=dial):
+            self.assertEqual(e.get('http://example.org/a'),b'ok')
+            self.assertEqual(e.get('http://example.org/b'),b'ok')
+        self.assertEqual([ip for ip,_ in tried],['2606:4700::1','127.0.0.1','127.0.0.1'])
+        self.assertEqual(tried[0][1],6);self.assertEqual(len(seen),2)
+
     def test_native(self):
         app=QApplication.instance() or QApplication([])
         msg=dict(action='download',url='https://example.org/master.m3u8',type='hls',quality='0')
@@ -25,16 +341,16 @@ class Tests(unittest.TestCase):
         for url in ('http://127.0.0.1/a','http://[::1]/','file:///etc/hosts','https://10.0.0.1'):
             with self.assertRaises(e.Problem):
                 e.target(url)
-        with patch.object(e,'target',return_value=(urlsplit('https://example.org'),443,'8.8.8.8')),patch.object(e.http,'HTTPSConnection') as conn,patch.object(e.time,'sleep'):
+        with patch.object(e,'target',return_value=(urlsplit('https://example.org'),443,['8.8.8.8'])),patch.object(e.http,'HTTPSConnection') as conn,patch.object(e.Pool,'pause'):
             r=conn.return_value.getresponse.return_value
             for code in [401,403,404,302]:
                 r.status=code
                 with self.assertRaisesRegex(e.Problem,str(code)):
-                    e.get('test')
+                    e.get('https://example.org/test')
             for error in (TimeoutError(),ConnectionError()):
                 conn.return_value.request.side_effect=error
                 with self.assertRaises(e.Problem):
-                    e.get('test')
+                    e.get('https://example.org/test')
         with patch.object(e,'get',return_value=b'#EXTM3U\n#EXT-X-KEY:METHOD=AES-128'):
             with self.assertRaises(e.Problem):
                 e.hls('https://example.org','0')
@@ -46,7 +362,7 @@ class Tests(unittest.TestCase):
         events=[]
         with tempfile.TemporaryDirectory() as d:
             job=dict(type='hls',url='https://fixture.invalid/private.m3u8?token=secret',quality='0')
-            with patch.object(e,'target',return_value=(urlsplit(job['url']),443,'8.8.8.8')),patch.object(e.http,'HTTPSConnection') as conn:
+            with patch.object(e,'target',return_value=(urlsplit(job['url']),443,['8.8.8.8'])),patch.object(e.http,'HTTPSConnection') as conn:
                 response=conn.return_value.getresponse.return_value
                 response.status=403
                 with self.assertRaisesRegex(e.Problem,'HTTP 403'):

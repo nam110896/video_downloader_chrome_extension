@@ -60,7 +60,12 @@ const chrome = {
         postMessage(m) {
           nativeMessages.push(m);
           queueMicrotask(() =>
-            nativeHandler({ ok: true, progress: true, oneClick: true }),
+            nativeHandler({
+              ok: true,
+              progress: true,
+              oneClick: true,
+              turbo: true,
+            }),
           );
         },
         disconnect() {
@@ -191,7 +196,26 @@ function boot() {
   nativeHandler({
     mediaQuality: { phase: "advertised", width: 1920, height: 1080 },
   });
-  nativeHandler({ state: "downloading", progress: 50 });
+  assert.equal(nativeMessages.at(-1).threads, "8");
+  assert.equal(nativeMessages.at(-1).naming, "title");
+  nativeHandler({
+    state: "downloading",
+    progress: 50,
+    stats: { speed: 2097152, eta: 75, done: 5, total: 10, threads: 99 },
+  });
+  await vm.runInContext("queue", ctx);
+  assert.deepEqual(
+    { ...data["job:" + master.id].stats },
+    {
+      speed: 2097152,
+      eta: 75,
+      done: 5,
+      total: 10,
+      threads: 0,
+      resumed: 0,
+      paused: false,
+    },
+  );
   nativeHandler({
     mediaQuality: { phase: "verified", width: 1920, height: 1080 },
   });
@@ -200,6 +224,29 @@ function boot() {
   await vm.runInContext("queue", ctx);
   assert.equal(data["job:" + master.id].mediaQuality.height, 1080);
   assert.equal(data["job:" + master.id].state, "completed");
+  assert.equal(data["job:" + master.id].stats, null);
+  // Companion 1.6 closes without a reply because it does not know the new fields.
+  const connect = chrome.runtime.connectNative;
+  chrome.runtime.connectNative = () => {
+    const port = connect();
+    port.postMessage = () => queueMicrotask(nativeDisconnect);
+    return port;
+  };
+  for (const [reply, code] of [
+    [{ ok: true, progress: true }, "ERR_COMPANION_UPDATE"],
+    [null, "ERR_COMPANION_DISCONNECTED"],
+  ]) {
+    chrome.runtime.sendNativeMessage = async () => {
+      if (!reply) throw Error("not found");
+      return reply;
+    };
+    const r = await msg("download", master.id, { quality: "auto" });
+    assert.equal(r.error, code);
+    assert.equal((await msg("ping")).error, code);
+  }
+  chrome.runtime.connectNative = connect;
+  chrome.runtime.sendNativeMessage = async () => ({ ok: true, turbo: true });
+  assert((await msg("ping")).ok);
   assert((await msg("analyze", master.id)).ok);
   const tracks = vm.runInContext(
     `parseMedia("hls","#EXTM3U\\n#EXT-X-STREAM-INF:BANDWIDTH=1800000,RESOLUTION=1280x720\\nlow.m3u8\\n#EXT-X-STREAM-INF:BANDWIDTH=1700000,RESOLUTION=1920x1080\\nhigh.m3u8")`,
@@ -272,6 +319,49 @@ function boot() {
   };
   assert.equal((await msg("diagnose")).data.storage, false);
   store.set = save;
+  const row = (name) => data.tab5.items.find((x) => x.url.endsWith(name));
+  send("cached", "media", "video/mp4");
+  send("cached", "media", "video/mp4", "");
+  await vm.runInContext("flushAll()", ctx);
+  assert.equal(row("/cached").unverified, false);
+  send("cached", "media", "video/mp4", "");
+  await vm.runInContext("flushAll()", ctx);
+  assert.equal(row("/cached").unverified, false);
+  assert.equal(row("/missing").unverified, true);
+  send("missing", "media", "video/mp4");
+  await vm.runInContext("flushAll()", ctx);
+  assert.equal(row("/missing").unverified, false);
+  for (const ip of [
+    "2001:4860:4860::8888",
+    "2606:4700::1111",
+    "2A00:1450::1",
+    "2001:200::1",
+    "3fff:1000::1",
+    "8.8.8.8",
+  ])
+    assert(ctx.publicIP(ip), ip);
+  for (const ip of [
+    "2001::1",
+    "2001:0:1::1",
+    "2001:1ff::1",
+    "2001:db8::1",
+    "2001:0DB8::1",
+    "2002::1",
+    "3fff::1",
+    "3fff:fff::1",
+    "fc00::1",
+    "fe80::1",
+    "::1",
+    "::ffff:127.0.0.1",
+    "127.0.0.1",
+    "",
+  ])
+    assert(!ctx.publicIP(ip), ip);
+  const code = (text) =>
+    vm.runInContext("problem(Error(" + JSON.stringify(text) + "))", ctx);
+  for (const n of [401, 403])
+    assert.equal(code("HTTP " + n + " · x"), "ERR_ACCESS_DENIED");
+  assert.equal(code("HTTP 404 · x"), "ERR_NETWORK");
   assert.equal((await msg("traceClear")).data.trace, null);
   console.log(
     "Diagnostics, IPv6, iframe response, missing IP, worker restore, redaction and storage failure OK",
@@ -307,4 +397,31 @@ assert.equal(
   c.toSrt("WEBVTT\n\n00:01.123 --> 00:03.234\nChào bạn"),
   "1\r\n00:00:01,123 --> 00:00:03,234\r\nChào bạn\r\n",
 );
+const hls = (tag) =>
+  c.parseMedia("hls", "#EXTM3U\n" + tag + "\n#EXTINF:1,\na.ts\n#EXT-X-ENDLIST")
+    .blocked;
+assert.equal(hls("#EXT-X-DISCONTINUITY-SEQUENCE:0"), "");
+for (const tag of [
+  "DISCONTINUITY",
+  "BYTERANGE:10@0",
+  "GAP",
+  "PART:DURATION=1",
+  "PART-INF:PART-TARGET=1",
+  "PRELOAD-HINT:TYPE=PART",
+  'MAP:URI="i.mp4",BYTERANGE="9@0"',
+])
+  assert.match(hls("#EXT-X-" + tag), /Chưa hỗ trợ/, tag);
+const T = '<SegmentTemplate media="$Number$.m4s" initialization="i.mp4"/>';
+const dash = (video, audio) =>
+  c.parseMedia(
+    "dash",
+    '<MPD><Period><AdaptationSet contentType="video">' +
+      video +
+      '<Representation id="1" height="720"/></AdaptationSet><AdaptationSet contentType="audio">' +
+      audio +
+      '<Representation id="2"/></AdaptationSet></Period></MPD>',
+  );
+assert.equal(dash(T, T).blocked, "");
+assert.match(dash(T, "").blocked, /Âm thanh DASH/);
+assert(dash("", T).blocked && dash("", T).variants[0].disabled);
 console.log("HLS DASH DRM VTT OK");

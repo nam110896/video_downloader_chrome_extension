@@ -58,6 +58,16 @@ function btn(parent, label, fn, primary = false) {
 function mb(n) {
   return (n / 1048576).toFixed(2) + " MB";
 }
+function clock(seconds) {
+  const p = (n) => String(n).padStart(2, "0");
+  const h = Math.floor(seconds / 3600);
+  return (
+    (h ? h + ":" : "") +
+    p(Math.floor(seconds / 60) % 60) +
+    ":" +
+    p(seconds % 60)
+  );
+}
 function renderStatus(a, x) {
   const j = jobs[x.id];
   const box = a.querySelector(".status");
@@ -94,13 +104,39 @@ function renderStatus(a, x) {
         : "Độ phân giải nguồn chưa rõ",
     );
   }
+  if (j.mediaQuality?.drift)
+    add(
+      box,
+      "p",
+      "Hình và tiếng lệch khoảng " +
+        j.mediaQuality.drift +
+        " giây. Hãy xem thử tệp trước khi lưu trữ.",
+    ).className = "error";
   if (!active(j.state)) return;
-  if (j.native) add(box, "small", "Tự lưu Downloads · Hủy tại Companion.");
+  if (j.native)
+    add(box, "small", "Tự lưu Downloads · Tạm dừng hoặc hủy tại Companion.");
   const bar = add(box, "progress");
   bar.setAttribute("aria-label", "Tiến trình tải");
   if (j.progress != null) {
     bar.max = 100;
     bar.value = j.progress;
+  }
+  if (j.stats) {
+    const s = j.stats;
+    add(
+      box,
+      "small",
+      [
+        (j.progress || 0) + "%",
+        s.total && s.done + "/" + s.total + " đoạn",
+        s.paused ? "Đã tạm dừng" : s.speed > 0 && mb(s.speed) + "/s",
+        !s.paused && s.eta != null && "còn " + clock(s.eta),
+        !s.paused && s.threads && s.threads + " luồng",
+      ]
+        .filter(Boolean)
+        .join(" · "),
+    );
+    if (s.resumed) add(box, "small", "Tải tiếp từ đoạn " + (s.resumed + 1));
   }
   if (j.downloadId) {
     const detail = add(box, "small");
@@ -435,10 +471,16 @@ async function init() {
     );
   }
   for (const [id, value] of Object.entries(
-    await L.get({ enabled: true, ttl: 60, limit: 200 }),
+    await L.get({
+      enabled: true,
+      ttl: 60,
+      limit: 200,
+      threads: 8,
+      nameQuality: false,
+    }),
   )) {
     const el = $(id),
-      field = id === "enabled" ? "checked" : "value";
+      field = el.type === "checkbox" ? "checked" : "value";
     el[field] = value;
     el.onchange = async () => {
       try {
@@ -446,7 +488,9 @@ async function init() {
           el[field] = (await L.get(id))[id] ?? value;
           return;
         }
-        await L.set({ [id]: id === "enabled" ? el.checked : Number(el.value) });
+        await L.set({
+          [id]: field === "checked" ? el.checked : Number(el.value),
+        });
         if (id === "enabled" && !el.checked) await request("disable");
         await reload();
       } catch {

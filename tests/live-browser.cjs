@@ -62,6 +62,7 @@ const server = http.createServer((req, res) => {
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   const ctx = await chromium.launchPersistentContext(dir + "/profile", {
     channel: "chromium",
+    executablePath: process.env.CHROMIUM || undefined,
     headless: true,
     args: [
       "--no-sandbox",

@@ -245,6 +245,8 @@ const Live = (() => {
       ERR_NETWORK_TIMEOUT: "timeout",
       ERR_NETWORK: "network",
       ERR_COMPANION_DISCONNECTED: "companion_disconnected",
+      ERR_COMPANION_UPDATE: "companion_outdated",
+      ERR_ACCESS_DENIED: "authorization_denied",
       ERR_INVALID_MEDIA_URL: "source_missing",
       ERR_STORAGE_FAILED: "storage",
       ERR_STORAGE_PROVIDER: "provider",

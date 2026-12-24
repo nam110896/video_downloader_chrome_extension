@@ -57,7 +57,7 @@ function parseMedia(type, text) {
     else if (!text.includes("#EXT-X-ENDLIST"))
       blocked = "Chỉ hỗ trợ video đã kết thúc.";
     else if (
-      /^#EXT-X-(BYTERANGE|DISCONTINUITY|GAP|PART)|^#EXT-X-MAP:.*BYTERANGE/m.test(
+      /^#EXT-X-(BYTERANGE|DISCONTINUITY|GAP|PART|PART-INF|PRELOAD-HINT)(?=:|\s|$)|^#EXT-X-MAP:.*BYTERANGE/m.test(
         text,
       )
     )
@@ -76,6 +76,19 @@ function parseMedia(type, text) {
       doc.getElementsByTagNameNS("*", "Period").length !== 1
     )
       blocked = "Chỉ hỗ trợ DASH tĩnh có một Period.";
+    // Companion merges SegmentTemplate from MPD, Period, AdaptationSet and Representation.
+    const supported = (node) => {
+      let media = false,
+        init = false;
+      for (; node; node = node.parentElement)
+        for (const t of node.children)
+          if (t.localName === "SegmentTemplate") {
+            media ||= t.hasAttribute("media");
+            init ||= t.hasAttribute("initialization");
+          }
+      return media && init;
+    };
+    let audio;
     for (const r of doc.getElementsByTagNameNS("*", "Representation")) {
       const get = (k) =>
         r.getAttribute(k) || r.parentElement.getAttribute(k) || "";
@@ -87,28 +100,22 @@ function parseMedia(type, text) {
       ]
         .filter(Boolean)
         .join(" · ");
-      if (kind === "video" || get("height")) {
-        let node = r,
-          media = false,
-          init = false;
-        while (node) {
-          for (const t of node.children)
-            if (t.localName === "SegmentTemplate") {
-              media ||= t.hasAttribute("media");
-              init ||= t.hasAttribute("initialization");
-            }
-          node = node.parentElement;
-        }
+      if (kind === "video" || get("height"))
         variants.push({
           id: r.getAttribute("id") || "",
           width: Number(get("width")) || 0,
           height: Number(get("height")) || 0,
           bandwidth: Number(get("bandwidth")) || 0,
           label,
-          disabled: !(init && media),
+          disabled: !supported(r),
         });
-      } else tracks.push(label);
+      else {
+        tracks.push(label);
+        if (kind === "audio") audio ??= r;
+      }
     }
+    if (audio && !supported(audio))
+      blocked ||= "Âm thanh DASH không dùng SegmentTemplate được hỗ trợ.";
   }
   if (!variants.some((v) => !v.disabled))
     blocked ||= "Không có video với SegmentTemplate được hỗ trợ.";

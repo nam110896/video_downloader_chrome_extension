@@ -57,7 +57,31 @@ chrome.downloads.onChanged.addListener((d) => {
   if (d.state || d.error || d.exists)
     refreshJobs(d.id).catch(() => warn("ERR_DOWNLOAD_FAILED"));
 });
-function sendNative(key, x, quality, tab, title) {
+// Numbers from native messaging are shown in the popup, so bound them here.
+function turboStats(v) {
+  if (!v || typeof v !== "object") return null;
+  const n = (x, max) => (Number.isSafeInteger(x) && x >= 0 && x <= max ? x : 0);
+  return {
+    speed: n(v.speed, 1e11),
+    eta: Number.isSafeInteger(v.eta) ? n(v.eta, 864000) : null,
+    done: n(v.done, 60002),
+    total: n(v.total, 60002),
+    threads: n(v.threads, 16),
+    resumed: n(v.resumed, 60002),
+    paused: v.paused === true,
+  };
+}
+// An older Companion closes on fields it does not know. Tell that apart from a missing one.
+async function companionProblem() {
+  try {
+    const r = await chrome.runtime.sendNativeMessage(host, { action: "ping" });
+    if (r?.ok) return r.turbo ? "" : "ERR_COMPANION_UPDATE";
+  } catch {
+    warn("ERR_COMPANION_DISCONNECTED");
+  }
+  return "ERR_COMPANION_DISCONNECTED";
+}
+function sendNative(key, x, quality, tab, title, options) {
   if (ports.size) throw Error("ERR_BUSY");
   const port = chrome.runtime.connectNative(host);
   ports.set(key, port);
@@ -72,7 +96,7 @@ function sendNative(key, x, quality, tab, title) {
           reject(Error("ERR_COMPANION_DISCONNECTED"));
           return;
         }
-        if (!r.oneClick) {
+        if (!r.oneClick || !r.turbo) {
           finished = true;
           port.disconnect();
           ports.delete(key);
@@ -103,6 +127,10 @@ function sendNative(key, x, quality, tab, title) {
                     width: safe(q.width),
                     height: safe(q.height),
                     audio: typeof q.audio === "boolean" ? q.audio : null,
+                    drift:
+                      Number.isFinite(q.drift) && q.drift > 0
+                        ? Math.min(q.drift, 86400)
+                        : 0,
                     audioMode: ["separate", "unknown", "single"].includes(
                       q.audioMode,
                     )
@@ -146,6 +174,7 @@ function sendNative(key, x, quality, tab, title) {
         );
       update(key, r.state, {
         progress: Math.min(100, Math.max(0, Number(r.progress) || 0)),
+        stats: r.state === "downloading" ? turboStats(r.stats) : null,
         error: r.state === "failed" ? "ERR_DOWNLOAD_FAILED" : null,
       }).catch(() => warn("ERR_STORAGE_FAILED"));
     });
@@ -161,7 +190,10 @@ function sendNative(key, x, quality, tab, title) {
           "ERR_COMPANION_DISCONNECTED",
         );
       ports.delete(key);
-      if (!ready) reject(Error("ERR_COMPANION_DISCONNECTED"));
+      if (!ready)
+        companionProblem().then((code) =>
+          reject(Error(code || "ERR_COMPANION_DISCONNECTED")),
+        );
       else if (!finished)
         update(key, "failed", { error: "ERR_COMPANION_DISCONNECTED" }).catch(
           () => warn("ERR_STORAGE_FAILED"),
@@ -173,6 +205,7 @@ function sendNative(key, x, quality, tab, title) {
       type: x.type,
       quality,
       title,
+      ...options,
     });
   });
 }
@@ -214,7 +247,14 @@ async function start(x, m) {
           !x.analysis?.variants.some((v) => v.id === m.quality && !v.disabled))
       )
         throw Error("ERR_UNSUPPORTED_FORMAT");
-      return await sendNative(key, x, m.quality, m.tab, movieTitle(m.title));
+      const { threads, nameQuality } = await L.get({
+        threads: 8,
+        nameQuality: false,
+      });
+      return await sendNative(key, x, m.quality, m.tab, movieTitle(m.title), {
+        threads: [4, 8, 16].includes(threads) ? String(threads) : "8",
+        naming: nameQuality ? "quality" : "title",
+      });
     }
     if (!isSub(x)) await checkVideo(x.url);
     let url = x.url;
@@ -325,15 +365,9 @@ async function handle(m) {
     return diagnostic(m);
   if (m.action === "scan") return scanPlayers(m.tab);
   if (m.action === "ping") {
-    try {
-      if (
-        (await chrome.runtime.sendNativeMessage(host, { action: "ping" }))?.ok
-      )
-        return true;
-    } catch {
-      warn("ERR_COMPANION_DISCONNECTED");
-    }
-    throw Error("ERR_COMPANION_DISCONNECTED");
+    const code = await companionProblem();
+    if (code) throw Error(code);
+    return true;
   }
   if (m.action === "clear") return clearTab(m.tab);
   if (m.action === "disable") {

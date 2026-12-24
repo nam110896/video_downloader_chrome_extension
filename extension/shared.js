@@ -11,11 +11,13 @@ const messages = {
   ERR_DOWNLOAD_FAILED:
     "Không thể xác nhận tệp tải. Kiểm tra lịch sử Chrome và dung lượng trống.",
   ERR_NETWORK_TIMEOUT: "Hết thời gian chờ. Kiểm tra mạng và thử lại.",
+  ERR_ACCESS_DENIED:
+    "Máy chủ từ chối (HTTP 401/403). Nguồn này cần phiên truy cập của trang nên tiện ích không tải được. Hãy dùng chức năng tải của nhà cung cấp.",
   ERR_NETWORK: "Không đọc được nguồn. Phát lại video để làm mới liên kết.",
   ERR_STORAGE_FAILED:
     "Không truy cập được bộ nhớ. Xóa danh sách cũ rồi thử lại.",
   ERR_COMPANION_UPDATE:
-    "Cần Companion 1.6.0 từ gói Full để tự tải vào Downloads.",
+    "Companion đang dùng là bản cũ. Hãy thay thư mục Windows bằng bản trong gói Full 1.7.0.",
   ERR_COMPANION_DISCONNECTED:
     "Chưa kết nối Companion. Mở Companion.exe và đăng ký ID tiện ích.",
   ERR_INVALID_MEDIA_URL: "Nguồn không còn hợp lệ. Quét lại tab đang phát.",
@@ -29,6 +31,7 @@ function problem(e) {
   if (e?.name === "TimeoutError") return "ERR_NETWORK_TIMEOUT";
   if (/mã hóa|bảo vệ|ContentProtection/.test(t)) return "ERR_DRM_PROTECTED";
   if (/cancel/i.test(t)) return "ERR_CANCELLED";
+  if (/^HTTP 40[13]\b/.test(t)) return "ERR_ACCESS_DENIED";
   if (/HTTP|fetch|network/i.test(t)) return "ERR_NETWORK";
   return "ERR_UNSUPPORTED_FORMAT";
 }
