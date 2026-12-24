@@ -9,6 +9,10 @@ from defusedxml import ElementTree as ET
 class Problem(Exception):
     pass
 
+class ProtectionMarker(Problem):
+    """A conservative byte-pattern guard, not a confirmed DRM diagnosis."""
+    pass
+
 def require(ok, msg='Định dạng chưa hỗ trợ'):
     if not ok:
         raise Problem(msg)
@@ -29,10 +33,10 @@ def target(url):
 _diagnostics=ContextVar('diagnostics',default=None)
 _stage=ContextVar('stage',default='playlist')
 
-def diagnostic(stage=None,status=0,code='unknown'):
+def diagnostic(stage=None,status=0,code='unknown',**evidence):
     callback=_diagnostics.get()
     if callback:
-        callback(dict(stage=stage or _stage.get(),status=status,code=code))
+        callback(dict(stage=stage or _stage.get(),status=status,code=code,**evidence))
 
 def get(url,limit=4*1024**2):
     for attempt in range(3):
@@ -231,6 +235,8 @@ def save(job,dest,report,cancel,observe=None,quality=lambda _:None):
             pass # exact HTTP status was already emitted
         elif msg=='Đã hủy':
             diagnostic(code='cancelled')
+        elif isinstance(exc,ProtectionMarker):
+            pass # already reported as a suspected marker with bounded evidence
         elif any(k in msg for k in ('mã hóa','bảo vệ')):
             diagnostic('format',code='protected')
         elif 'dung lượng' in msg:
@@ -263,7 +269,10 @@ def _save(job,dest,report,cancel,quality):
                 for url in stream:
                     require(not cancel(),'Đã hủy')
                     b=get(url,64*1024**2)
-                    require(not any(k in b[:1048576] for k in (b'pssh',b'encv',b'enca')),'Có dấu hiệu bảo vệ nội dung')
+                    markers=[k.decode('ascii') for k in (b'pssh',b'encv',b'enca') if k in b[:1048576]]
+                    if markers:
+                        diagnostic(code='protection_marker',markers=markers,part=done+1,totalParts=total,stream=i+1)
+                        raise ProtectionMarker(f'Nghi ngờ dấu hiệu bảo vệ ở phần {done+1}/{total} (chưa xác nhận DRM). Xuất báo cáo TXT để kiểm tra.')
                     size+=len(b)
                     require(shutil.disk_usage(temp).free>size+len(b)+32*1024**2,'Thiếu dung lượng')
                     f.write(b);done+=1

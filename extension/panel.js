@@ -61,7 +61,11 @@ function showLive(live) {
         e.stage,
         e.source,
         e.status || "",
-        e.change || e.result || "",
+        e.result === "protection_marker_unverified"
+          ? "Nghi ngờ dấu hiệu bảo vệ (chưa xác nhận DRM)"
+          : e.change || e.result || "",
+        e.markers?.join(", "),
+        e.totalParts ? "Phần " + e.part + "/" + e.totalParts : "",
       ]
         .filter(Boolean)
         .join(" · "),
@@ -74,7 +78,7 @@ function reportText() {
     "All times UTC. URL, host, token, cookies and authorization headers excluded. " +
     "JWT exp is unverified. HTTP counts are observed events, including repeated requests; segment candidates are heuristic. " +
     "No HTTP status means none was observed. Correlation is by playlist host/path within this session, not evidence of single-use tokens. " +
-    "Companion events describe the selected parent playlist; child requests have their own stage.\n" +
+    "Companion events describe the selected parent playlist; child requests have their own stage. A protection_marker_unverified event means a conservative byte-pattern guard stopped processing, not confirmed DRM.\n" +
     "Ask AI to compare player/extension/companion, identify the failing stage, and list missing evidence without assuming DRM or token replay restrictions.\n\n" +
     JSON.stringify(lastReport, null, 2)
   );

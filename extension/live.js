@@ -252,6 +252,7 @@ const Live = (() => {
       ERR_CANCELLED: "cancelled",
       format: "format",
       protected: "protected",
+      protection_marker: "protection_marker_unverified",
       network: "network",
       storage: "storage",
       merge: "merge",
@@ -264,7 +265,15 @@ const Live = (() => {
       ? codes[code]
       : "unknown";
   }
-  function app(tab, x, actor, stage, status = 0, code = "unknown") {
+  function app(
+    tab,
+    x,
+    actor,
+    stage,
+    status = 0,
+    code = "unknown",
+    evidence = {},
+  ) {
     // Strict allowlists for values received across native messaging.
     if (
       !Number.isInteger(tab) ||
@@ -298,6 +307,23 @@ const Live = (() => {
           ? "latest_observed_url"
           : "different_from_latest";
       const result = category(status, code);
+      const detail = {};
+      if (actor === "companion" && result === "protection_marker_unverified") {
+        const bound = (n, max) => Number.isSafeInteger(n) && n > 0 && n <= max;
+        const markers = ["pssh", "encv", "enca"].filter(
+          (m) =>
+            Array.isArray(evidence?.markers) && evidence.markers.includes(m),
+        );
+        if (markers.length) detail.markers = markers;
+        if (
+          bound(evidence?.totalParts, 60002) &&
+          bound(evidence?.part, evidence.totalParts)
+        ) {
+          detail.part = evidence.part;
+          detail.totalParts = evidence.totalParts;
+        }
+        if (bound(evidence?.stream, 2)) detail.stream = evidence.stream;
+      }
       bump(r.counts, actor + "_" + stage + "_" + (status || result));
       if (
         stage !== "segment" ||
@@ -310,6 +336,7 @@ const Live = (() => {
           source: s.id,
           status,
           result,
+          ...detail,
           urlMatch,
           generation: r.navigation,
         });

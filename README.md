@@ -12,6 +12,8 @@ Tiện ích Chrome Manifest V3 có giao diện tiếng Việt, giúp tìm video 
 - Dữ liệu phiên giữ tối đa 12 tab, 80 playlist và 120 sự kiện gần nhất mỗi tab, hết hạn sau 60 phút không hoạt động; đóng tab, bấm Dừng và xóa báo cáo hoặc đóng trình duyệt sẽ xóa dữ liệu. Tự theo dõi tiếp khi có sự kiện media mới. Có thể mất vài sự kiện gần nhất nếu worker bị ngắt trước khi ghi. Không xuất hash hoặc salt dùng nội bộ để đối chiếu URL.
 - Không thay đổi cơ chế xác thực, không lấy token từ API, không tự gửi lại URL và không giải mã nội dung được bảo vệ.
 
+Nếu Companion dừng vì một chuỗi byte đáng ngờ trong segment, báo cáo TXT có sự kiện `protection_marker_unverified`, chỉ số phần đang xử lý, tổng số phần và dấu hiệu thuộc danh sách cố định. Đây là tín hiệu bảo thủ, không phải bằng chứng xác nhận DRM. Ứng dụng tiếp tục dừng an toàn như trước, không xuất dữ liệu media từ segment và không ghi URL, token hay cookie vào báo cáo.
+
 ## Tải MP4 một lần bấm (1.6.0)
 
 - Mở nội dung có quyền tải, bấm **Tải MP4** ngay khi nguồn HLS/DASH xuất hiện. Companion tự chọn chất lượng cao nhất trong playlist hiện tại, ưu tiên chiều cao khung hình rồi bitrate. Không bắt buộc bấm Phân tích trước. Bấm Phân tích nếu muốn xem các lựa chọn và chọn 720p/1080p thủ công.

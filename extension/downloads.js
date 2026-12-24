@@ -117,7 +117,7 @@ function sendNative(key, x, quality, tab, title) {
       }
       if (r?.diagnostic) {
         const d = r.diagnostic;
-        Live.app(tab, x, "companion", d.stage, d.status, d.code);
+        Live.app(tab, x, "companion", d.stage, d.status, d.code, d);
         return;
       }
       if (r?.state === "queued") {

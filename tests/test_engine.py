@@ -54,6 +54,23 @@ class Tests(unittest.TestCase):
         self.assertEqual(events,[dict(stage='playlist',status=403,code='unknown')])
         self.assertNotIn('secret',str(events))
 
+    def test_protection_marker_report(self):
+        # Mock media bytes, not a downloaded third-party stream. The guard must still stop.
+        files={
+            'https://fixture.invalid/playlist.m3u8':b'#EXTM3U\n#EXTINF:1,\na.ts\n#EXTINF:1,\nb.ts\n#EXT-X-ENDLIST',
+            'https://fixture.invalid/a.ts':b'clear fixture',
+            'https://fixture.invalid/b.ts':b'fixture pssh',
+        }
+        with tempfile.TemporaryDirectory() as folder:
+            dest=Path(folder)/'blocked.mp4'
+            events=[]
+            with patch.object(e,'get',side_effect=lambda url,*args:files[url]),patch.object(e,'run') as run:
+                with self.assertRaisesRegex(e.ProtectionMarker,'2/2'):
+                    e.save(dict(type='hls',url='https://fixture.invalid/playlist.m3u8',quality='auto'),dest,lambda *_:None,lambda:False,events.append)
+            self.assertFalse(dest.exists())
+            run.assert_not_called()
+            self.assertEqual(events[-1],dict(stage='segment',status=0,code='protection_marker',markers=['pssh'],part=2,totalParts=2,stream=1))
+
     def test_one_click(self):
         app=QApplication.instance() or QApplication([])
         movie='Đấu Phá Thương Khung Phần 5-6 Tập 219 Thuyết Minh'
