@@ -20,12 +20,13 @@
     const quit = () => stop.abort();
     task.life.signal.addEventListener("abort", quit);
     let got = 0;
+    let reader;
     try {
       alive();
       const res = await fetch(file.url, {
         headers: { Range: `bytes=${from}-${to}` },
         // Only Google Drive needs the sign-in of the browser.
-        credentials: file.signedIn ? "include" : "omit",
+        credentials: "omit",
         cache: "no-store",
         referrerPolicy: "no-referrer",
         signal: stop.signal,
@@ -41,11 +42,24 @@
       // A server without Range sends everything. That is fine for part one.
       if (status === 200 && from)
         throw failure(file.lost, { status, final: true });
-      const total =
-        status === 206
-          ? Number(res.headers.get("content-range")?.split("/")[1]) || 0
-          : 0;
-      const reader = res.body.getReader();
+      const range = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(
+        res.headers.get("content-range") || "",
+      );
+      const total = range ? Number(range[3]) : 0;
+      if (
+        status === 206 &&
+        (!range ||
+          !Number.isSafeInteger(total) ||
+          Number(range[1]) !== from ||
+          Number(range[2]) !== Math.min(to, total - 1) ||
+          (file.size && total !== file.size))
+      ) {
+        await res.body?.cancel();
+        throw failure(file.lost, { reason: "not_media", status, final: true });
+      }
+      if (!res.body)
+        throw failure(file.lost, { reason: "not_media", status, final: true });
+      reader = res.body.getReader();
       let list = [];
       const held = [];
       for (;;) {
@@ -62,14 +76,21 @@
       }
       const blob = new Blob([...held, ...list]);
       const want = Math.min(to + 1, total || Infinity) - from;
-      if (status === 206 && blob.size !== want)
+      if (
+        (status === 206 && blob.size !== want) ||
+        (status === 200 &&
+          Number(res.headers.get("content-length")) > 0 &&
+          blob.size !== Number(res.headers.get("content-length")))
+      )
         throw failure(file.lost, { bytes: blob.size, total: want });
       return { blob, total: total || blob.size, all: status === 200 };
     } catch (e) {
       task.bytes -= got;
+      await reader?.cancel().catch(() => {});
       throw e.more ? e : failure(file.lost, { reason: "network" });
     } finally {
       clearTimeout(timer);
+      stop.abort();
       task.life.signal.removeEventListener("abort", quit);
     }
   }

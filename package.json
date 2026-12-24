@@ -1,10 +1,10 @@
 {
  "name": "video-stream-downloader",
- "version": "1.15.0",
+ "version": "1.15.3",
  "private": true,
  "scripts": {
   "lint": "eslint extension && prettier --check extension",
-  "test": "node tests/unit.cjs && node tests/quality.cjs && node tests/live.cjs && node tests/record-errors.cjs && node tests/popup.cjs && node tests/provider.cjs && node tests/discover.cjs && node tests/drive.cjs && node tests/http.cjs",
+  "test": "node tests/unit.cjs && node tests/quality.cjs && node tests/live.cjs && node tests/record-errors.cjs && node tests/popup.cjs && node tests/provider.cjs && node tests/discover.cjs && node tests/drive.cjs && node tests/drive-auto.cjs && node tests/pieces.cjs && node tests/http.cjs",
   "test:e2e": "node tests/browser.cjs && node tests/subtitle-browser.cjs && node tests/provider-browser.cjs && node tests/discover-browser.cjs && node tests/live-browser.cjs"
  },
  "devDependencies": {

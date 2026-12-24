@@ -720,12 +720,18 @@ async function handle(m) {
       kind: x.type.toUpperCase(),
       blocked: messages.ERR_DRM_PROTECTED,
     });
-  if (m.action === "drive" && x.drive) {
-    const { url, ...access } = await checkDrive(x, m.tab);
-    return access;
-  }
   if (m.action === "subtitles") return exportSubtitles(x, m);
   if (m.action === "download") {
+    if (!x.drive && driveMedia(x.url)) {
+      const tab = await chrome.tabs.get(m.tab);
+      const entries = (await jobFor(k))?.items || [];
+      if (
+        driveFileId(tab.url) ||
+        entries.some((i) => i.drive) ||
+        /(^|\.)drive\.google\.com$/.test(new URL(x.url).hostname)
+      )
+        throw Error("ERR_DRIVE_OFFICIAL_ONLY");
+    }
     if (
       m.batch &&
       (!x.player || x.player.duration < 120 || stream(x) || isSub(x))
@@ -733,7 +739,7 @@ async function handle(m) {
       throw Error("ERR_UNSUPPORTED_FORMAT");
     // Subtitles first, so the finished video always has them next to it.
     // Their errors stay in their own record and do not stop the video.
-    if (m.subtitles && !isSub(x))
+    if (m.subtitles && !isSub(x) && !x.drive)
       await exportSubtitles(x, m).catch((e) => warn(problem(e)));
     return start(x, m);
   }

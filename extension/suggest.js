@@ -250,7 +250,7 @@ const Suggest = (() => {
     await chrome.notifications.create("video:" + tab.id, {
       type: "basic",
       iconUrl: chrome.runtime.getURL("icon.png"),
-      title: "Có video có thể tải",
+      title: "Đã phát hiện video",
       message: "Bấm nút Tải video trên trang hoặc biểu tượng tiện ích.",
       silent: true,
     });

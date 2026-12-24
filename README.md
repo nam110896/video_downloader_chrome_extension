@@ -1,10 +1,10 @@
-# Video Stream Downloader 1.15.0
+# Video Stream Downloader 1.15.3
 
 Tiện ích Chrome Manifest V3 có giao diện tiếng Việt, giúp tìm video và phụ đề rời trong tab đang phát mà không cần mở F12. Bạn chọn nguồn và bấm tải. Ứng dụng Windows đi kèm có thể ghép các luồng HLS/DASH được hỗ trợ thành MP4.
 
 ## Cài đặt nhanh
 
-1. Tải `VideoStreamDownloader-1.15.0-Full-Win64.zip`, giải nén toàn bộ vào một thư mục cố định.
+1. Tải `VideoStreamDownloader-1.15.3-Full-Win64.zip`, giải nén toàn bộ vào một thư mục cố định.
 2. Nhấp đúp `Windows/Companion.exe`, bấm **Kết nối với Chrome**. Không cần chép ID hay cài thêm gì.
 3. Mở `chrome://extensions/`, bật **Chế độ dành cho nhà phát triển**, bấm **Tải tiện ích đã giải nén** và chọn thư mục `extension`. Trang hướng dẫn tự mở và kiểm tra kết nối.
 
@@ -12,12 +12,13 @@ Tiện ích Chrome Manifest V3 có giao diện tiếng Việt, giúp tìm video 
 
 **Nâng cấp từ 1.8.0 trở về trước:** gỡ tiện ích cũ trong Chrome rồi làm lại ba bước trên một lần, vì ID tiện ích đã được cố định. Các lựa chọn trong Cài đặt trở về mặc định.
 
-## Sửa trong 1.15.0
+## Google Drive và các cập nhật 1.15.3
 
-- Google Drive: phân biệt xác nhận máy chủ từ chối với phản hồi nhắc tới chủ sở hữu/quyền truy cập nhưng chưa đủ bằng chứng. Phản hồi chưa rõ không đồng nghĩa được phép tải; chỉ tải khi Google xác nhận cho phép.
-- Tệp gốc Drive: nhận đúng tên tệp từ Content-Disposition và phần mở rộng từ tên/MIME đã nhận diện. Không tự đổi WebM/MOV hoặc tệp chưa rõ định dạng thành MP4.
-- YouTube: nếu trang không cung cấp nguồn tải tương thích, popup có nút YouTube Studio và hướng dẫn tải video của mình theo https://support.google.com/youtube/answer/56100/. Icon và khả năng nhận diện nguồn hợp lệ hiện có được giữ nguyên.
-- Kiểm tra video trực tiếp: dấu hiệu byte đáng ngờ được báo là chưa xác nhận DRM, vẫn dừng an toàn. Không bỏ điều kiện quyền truy cập, bảo vệ hoặc định dạng không hỗ trợ.
+- Mở video trong Google Drive. Tiện ích tự nhận diện tệp, tên video, thời lượng và những độ phân giải mà trình phát công bố.
+- Bấm **Tải video** để mở chức năng tải tệp gốc trong Drive. Theo dõi kết quả và vị trí lưu trong Chrome Downloads; Google và Chrome xử lý yêu cầu tải thực tế, kể cả thông báo đăng nhập hoặc xác nhận tệp lớn. Chất lượng xem trước chỉ là thông tin, không phải các lựa chọn tải riêng.
+- **Copy link** và **Lưu danh sách link (TXT)** giữ đúng địa chỉ tệp gốc của tài khoản đang mở.
+- Giữ metadata khi nhiều định dạng xuất hiện trong những phản hồi khác nhau; cập nhật tên, thời lượng và chất lượng xem trước mà không tạo mục trùng.
+- Với những nguồn tương thích khác, ứng dụng vẫn hỗ trợ tải và ghép hình/tiếng qua Companion; có thể ghép hai tệp local từ nút **Ghép tệp**. Khi YouTube không có nguồn tương thích, xem nút YouTube Studio và hướng dẫn chính thức.
 
 ## Sửa trong 1.14.1
 
@@ -35,14 +36,8 @@ Tiện ích Chrome Manifest V3 có giao diện tiếng Việt, giúp tìm video 
 - **Biết lỗi ở đâu:** playlist đầu tiên, playlist con hay đoạn nào, do tiện ích hay Companion đọc, kèm mã chẩn đoán.
 - **Báo cáo an toàn** trong Trợ giúp có thêm các thông tin trên, không chứa địa chỉ, token hay cookie.
 
-## Sửa trong 1.12.1
-
-- **Quyền tải Google Drive** có bốn trạng thái: được tải, bị chủ tệp chặn, cần quyền truy cập, chưa rõ. Lỗi mạng hoặc câu trả lời lạ của Google không còn bị ghi nhầm là "chủ tệp đã tắt quyền tải".
-
 ## Có gì mới trong 1.12.0
 
-- **Google Drive:** mở video trên Drive rồi mở popup để chọn **Tệp gốc**, từng chất lượng hoặc **Chỉ tiếng**. Các chất lượng được tải theo đoạn với 6 kết nối. Khi hình và tiếng nằm riêng, Companion 1.12.0 tự ghép. Không có Companion thì hai tệp được giữ lại để bấm **Ghép tệp**.
-- Chỉ tải được khi Google cho tài khoản đang đăng nhập tải tệp. Nếu chủ tệp đã tắt quyền tải xuống, popup ghi rõ và không tải. Tải theo đoạn cần chỗ trống khoảng gấp đôi dung lượng tệp trong lúc tải.
 - **Lưu danh sách link (TXT):** nút nằm đầu Cài đặt và trong trang Hướng dẫn cài đặt. Tệp có tên, chất lượng, dung lượng, giờ hết hạn, cách tải và địa chỉ của mọi nguồn trong các tab đang mở. Link có thể kèm chữ ký truy cập, đừng chia sẻ. Báo cáo lỗi TXT vẫn không chứa địa chỉ.
 - **Copy link** nằm ngay trên mỗi video.
 - **Facebook:** popup và tên tệp dùng người đăng và nội dung bài, kèm thời lượng, chất lượng, và ghi rõ nguồn chỉ có hình, chỉ có tiếng hoặc chỉ là một phần.
@@ -147,12 +142,12 @@ Nếu Companion dừng vì cấu trúc MP4 của segment có dấu hiệu bảo 
 
 **Ghép video + audio có sẵn, kể cả tệp tải từ Google Drive**
 
-1. Tải tệp bằng chính nút tải của Google Drive khi chủ sở hữu cho phép. Tệp tải theo cách này thường đã đủ hình và tiếng, không cần ghép.
+1. Tải tệp gốc bằng chức năng tải chính thức trong Drive. Tệp gốc thường đã đủ hình và tiếng, không cần ghép.
 2. Nếu bạn có hai tệp riêng, bấm **Ghép tệp** ở chân popup, hoặc nhấp đúp `Windows/Companion.exe` và chọn mục cùng tên.
 3. Chọn cả tệp hình và tệp tiếng cùng lúc (giữ Ctrl). Chọn đúng hai tệp thì tên có thể khác nhau. Chọn nhiều hơn thì Companion ghép theo tên, ví dụ `Bài 1.video1080p.mp4` với `Bài 1.audio.m4a`. Tệp không rõ cặp được liệt kê, không ghép đoán.
 4. Kiểm tra danh sách cặp, bấm Yes, bấm **Ghép** rồi chọn thư mục lưu. Tệp gốc luôn được giữ, tệp cũ không bị ghi đè.
 
-- Tiện ích không kết nối tài khoản Google Drive, không đọc cookie hay token và không tải được tệp mà chủ sở hữu đã tắt quyền tải xuống.
+- Tiện ích sử dụng phiên Chrome hiện tại khi mở chức năng tải tệp gốc; không yêu cầu mật khẩu, không xuất cookie hoặc token.
 
 ## Khi tải HLS/DASH thất bại (1.7.1)
 
@@ -174,16 +169,16 @@ Nếu Companion dừng vì cấu trúc MP4 của segment có dấu hiệu bảo 
 
 ## Chọn bản tải
 
-Chọn một gói 1.9.0. Nếu đang dùng bản cũ, xem mục Nâng cấp ở **Cài đặt nhanh**.
+Chọn một gói 1.15.3. Nếu đang dùng bản cũ, xem mục Nâng cấp ở **Cài đặt nhanh**.
 
 | Gói | Khi nào nên dùng |
 | --- | --- |
-| `VideoStreamDownloader-1.9.0-Chrome.zip` | Tải video trực tiếp, lưu VTT/SRT, xem chất lượng HLS/DASH trên Chrome. |
-| `VideoStreamDownloader-1.9.0-Full-Win64.zip` | Windows 10/11 x64. Có cả tiện ích và Companion để tải và ghép luồng HLS/DASH thành MP4. |
+| `VideoStreamDownloader-1.15.3-Chrome.zip` | Tải video trực tiếp, lưu VTT/SRT, xem chất lượng HLS/DASH trên Chrome. |
+| `VideoStreamDownloader-1.15.3-Full-Win64.zip` | Windows 10/11 x64. Có cả tiện ích và Companion để tải và ghép luồng HLS/DASH thành MP4. |
 
 Các liên kết **Source code** do GitHub tạo chỉ chứa mã nguồn. Nếu clone repo, bạn có thể nạp ngay thư mục `extension`. Phần Windows cần bản Full hoặc tự đóng gói theo hướng dẫn cuối trang.
 
-> Chỉ dùng với nội dung bạn được phép lưu. Phiên bản 1.9.0 chưa ký số và chưa kiểm thử toàn bộ trên Windows thật. Không hỗ trợ DRM hoặc truyền hình trực tiếp.
+> Chỉ dùng với nội dung bạn được phép lưu. Gói Full chưa ký số và chưa kiểm thử bản này trên Windows thật. Không hỗ trợ DRM hoặc truyền hình trực tiếp.
 
 ## VIDEO RECORDER
 
@@ -218,7 +213,7 @@ Quyền tabCapture thu tab bạn đã chọn. offscreen giữ luồng ghi và t�
 
 ## Kiểm tra khi video phát nhưng danh sách trống
 
-1. Trong Chrome, bấm biểu tượng mảnh ghép → dấu ba chấm bên cạnh Video Stream Downloader → Quản lý tiện ích. Đảm bảo đang bật đúng bản 1.9.0. Kiểm tra Quyền truy cập trang web. Quyền bị giới hạn có thể bỏ sót iframe và CDN. Chỉ cấp quyền cho các trang bạn tin tưởng.
+1. Trong Chrome, bấm biểu tượng mảnh ghép → dấu ba chấm bên cạnh Video Stream Downloader → Quản lý tiện ích. Đảm bảo đang bật đúng bản 1.15.3. Kiểm tra Quyền truy cập trang web. Quyền bị giới hạn có thể bỏ sót iframe và CDN. Chỉ cấp quyền cho các trang bạn tin tưởng.
 2. Quay lại tab phim. Mở tiện ích, kiểm tra trạng thái Đang theo dõi rồi bấm **Trợ giúp → Thông số kỹ thuật** ở chân cửa sổ.
 3. Bấm **Đo và tải lại**. Thao tác này làm mới tab bỏ qua bộ nhớ đệm của trình duyệt và có thể làm mất vị trí phát. Nếu trang yêu cầu xác minh, làm theo hướng dẫn của trang. Bấm phát, chờ 15–30 giây và bật phụ đề nếu có. Mở lại tiện ích và chọn **Quét lại**.
 4. Mở lại tiện ích trên chính tab đó → **Trợ giúp → Thông số kỹ thuật** → **Cập nhật**. Bấm **Sao chép báo cáo** để lấy JSON. Bấm **Trở lại** để phân tích nguồn, hoặc **Dừng và xóa báo cáo** để xóa số liệu. Không cần F12.

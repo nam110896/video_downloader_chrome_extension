@@ -1,33 +1,4 @@
-// What the player of Google Drive offers for one file, and what the answer of
-// Google about downloading means. No network in this file.
-const DRIVE = {
-  ALLOWED: "DOWNLOAD_ALLOWED",
-  RESTRICTED: "DOWNLOAD_RESTRICTED",
-  AUTH: "AUTH_REQUIRED",
-  UNKNOWN: "PERMISSION_UNKNOWN",
-};
-const DRIVE_REASONS = {
-  [DRIVE.RESTRICTED]: "ERR_DRIVE_DENIED",
-  [DRIVE.AUTH]: "ERR_DRIVE_LOGIN",
-  [DRIVE.UNKNOWN]: "ERR_DRIVE_UNKNOWN",
-};
-// Every reader goes through here. A missing or strange record means that the
-// permission is unknown: neither granted nor refused.
-function driveAccess(access) {
-  if (!access)
-    return { state: DRIVE.UNKNOWN, error: "", pending: true, ready: false };
-  const state = Object.values(DRIVE).includes(access.state)
-    ? access.state
-    : DRIVE.UNKNOWN;
-  const error = access.error || DRIVE_REASONS[state] || "";
-  return {
-    ...access,
-    state,
-    error,
-    pending: false,
-    ready: state === DRIVE.ALLOWED && !error,
-  };
-}
+// Google Drive file and preview metadata. No network in this file.
 // The official pages of a file: "download" or "view".
 function driveAddress(page, { id, user, key }) {
   const down = page === "download";
@@ -42,11 +13,32 @@ function driveAddress(page, { id, user, key }) {
   });
   return url.href;
 }
+// Only a currently opened file, not a folder or arbitrary page link.
+function driveFileId(address) {
+  try {
+    const u = new URL(address);
+    if (
+      u.protocol !== "https:" ||
+      !/^(drive|docs)\.google\.com$/.test(u.hostname)
+    )
+      return "";
+    return (
+      u.pathname.match(
+        /\/file(?:\/u\/\d{1,2})?\/d\/([\w-]{10,200})(?:\/|$)/,
+      )?.[1] || ""
+    );
+  } catch {
+    return "";
+  }
+}
+
 const ITAGS = {
   18: [360, "av"],
   22: [720, "av"],
   37: [1080, "av"],
+  38: [3072, "av"],
   59: [480, "av"],
+  78: [480, "av"],
   133: [240, "video"],
   134: [360, "video"],
   135: [480, "video"],
@@ -55,6 +47,7 @@ const ITAGS = {
   139: [0, "audio"],
   140: [0, "audio"],
   141: [0, "audio"],
+  171: [0, "audio"],
   160: [144, "video"],
   249: [0, "audio"],
   250: [0, "audio"],
@@ -63,7 +56,19 @@ const ITAGS = {
   266: [2160, "video"],
   298: [720, "video"],
   299: [1080, "video"],
+  278: [144, "video"],
+  242: [240, "video"],
+  243: [360, "video"],
+  244: [480, "video"],
+  247: [720, "video"],
+  248: [1080, "video"],
+  271: [1440, "video"],
+  313: [2160, "video"],
 };
+// Known WebM format tags are useful when the response omits MIME metadata.
+const WEBM_ITAGS = new Set([
+  171, 249, 250, 251, 278, 242, 243, 244, 247, 248, 271, 313,
+]);
 // The address stays exactly as the player got it.
 function driveMedia(url) {
   try {
@@ -85,9 +90,13 @@ function driveMedia(url) {
 }
 // The player's own small requests repeat what the Drive entry already lists.
 const withoutParts = (items) =>
-  items.some((x) => x.drive)
-    ? items.filter((x) => x.drive || !driveMedia(x.url))
-    : items;
+  items.filter(
+    (x) =>
+      x.drive ||
+      !driveMedia(x.url) ||
+      (!items.some((i) => i.drive) &&
+        !/(^|\.)drive\.google\.com$/.test(new URL(x.url).hostname)),
+  );
 function driveStream(f, group) {
   const meta = f.transcodeMetadata || {};
   if (!driveMedia(f.url)) return null;
@@ -120,7 +129,7 @@ function driveStream(f, group) {
     const v = Math.round(Number(list.find((x) => Number(x) > 0)) || 0);
     return whole(v, 1e14) ? v : 0;
   };
-  const webm = /webm/.test(mime);
+  const webm = mime ? /webm/i.test(mime) : WEBM_ITAGS.has(itag);
   return {
     itag,
     url: f.url,
@@ -146,9 +155,15 @@ function parsePlayback(text) {
   const root = JSON.parse(text.replace(/^\)\]\}'\s*/, ""));
   const media = root.mediaStreamingData || {};
   const inner = media.serializedHouseBrandPlayerResponse;
-  const player =
-    (typeof inner === "string" ? JSON.parse(inner) : inner)?.streamingData ||
-    {};
+  let response = inner;
+  if (typeof inner === "string") {
+    try {
+      response = JSON.parse(inner);
+    } catch {
+      response = null; // Keep independently supplied metadata when available.
+    }
+  }
+  const player = response?.streamingData || {};
   const own = media.formatStreamingData || {};
   const seen = new Set();
   const streams = [
@@ -163,10 +178,22 @@ function parsePlayback(text) {
     .filter((s) => s && !seen.has(s.itag) && seen.add(s.itag))
     .slice(0, 40);
   const about = root.mediaMetadata || {};
-  const ms = Number([...(player.formats || [])][0]?.approxDurationMs) || 0;
+  const detail = response?.videoDetails || {};
+  const title = [about.title, detail.title].find(
+    (v) => typeof v === "string" && v.trim(),
+  );
+  const ms =
+    Number(
+      Array.isArray(player.formats) && player.formats[0]?.approxDurationMs,
+    ) || 0;
+  const duration = [
+    parseFloat(about.duration),
+    Number(detail.lengthSeconds),
+    ms / 1000,
+  ].find((n) => Number.isFinite(n) && n > 0);
   return {
-    title: typeof about.title === "string" ? about.title.slice(0, 200) : "",
-    duration: Math.round(parseFloat(about.duration) || ms / 1000) || 0,
+    title: title ? title.trim().slice(0, 200) : "",
+    duration: duration ? Math.round(duration) : 0,
     streams,
   };
 }
@@ -177,6 +204,7 @@ function driveChoices(streams = []) {
     [...list].sort(
       (a, b) =>
         (b.video === "H.264") - (a.video === "H.264") ||
+        (b.fps || 0) - (a.fps || 0) ||
         b.bandwidth - a.bandwidth ||
         b.size - a.size,
     )[0];
@@ -225,4 +253,27 @@ function driveChoices(streams = []) {
       label: "Chỉ tiếng · " + (sound.ext === "weba" ? "WebM" : "M4A"),
     });
   return out;
+}
+
+// Auto means highest available complete rendition. Expired renditions are
+// excluded and a missing complete rendition falls back to the original.
+function bestDriveChoice(
+  streams = [],
+  wish = 0,
+  autoMerge = true,
+  now = Date.now(),
+) {
+  const fresh = streams.filter((s) => !s.expires || s.expires > now + 60000);
+  const eligible = autoMerge ? fresh : fresh.filter((s) => s.kind === "av");
+  return (
+    driveChoices(eligible).find(
+      (c) =>
+        c.lines &&
+        (!wish || c.lines <= wish) &&
+        (c.parts[0].kind === "av" || (autoMerge && c.parts.length === 2)),
+    ) || null
+  );
+}
+function bestDriveQuality(...args) {
+  return bestDriveChoice(...args)?.id || "original";
 }

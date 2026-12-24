@@ -42,41 +42,13 @@ function linkList(tabs, now = new Date()) {
           ["Loại", "Google Drive"],
           ["Thời lượng", x.drive.duration && x.drive.duration + " giây"],
         ];
-        const access = driveAccess(x.access);
-        const open = access.ready;
         put([
           ...base,
           ["Chất lượng", "Tệp gốc"],
-          ["Dung lượng", x.access?.size && x.access.size + " byte"],
-          [
-            "Trạng thái",
-            open
-              ? "Tải được"
-              : messages[access.error] || "Chưa kiểm tra quyền tải",
-          ],
-          ["Cách tải", open && "Chrome, đang đăng nhập Google"],
-          ["Trang xem", x.url],
-          ["Link", open && driveAddress("download", { ...x.drive, user: "" })],
+          ["Cách tải", "Tải bằng Google Drive"],
+          ["Trang xem", driveAddress("view", x.drive)],
+          ["Link", driveAddress("download", x.drive)],
         ]);
-        if (open)
-          for (const s of x.drive.streams)
-            put([
-              ...base,
-              [
-                "Track",
-                { av: "Hình và tiếng", video: "Chỉ hình", audio: "Chỉ tiếng" }[
-                  s.kind
-                ],
-              ],
-              ["Chất lượng", s.kind !== "audio" && qualityName(s)],
-              ["Codec", s.video],
-              ["itag", s.itag],
-              ["Định dạng", s.ext],
-              ["Dung lượng", s.size && s.size + " byte"],
-              ["Hết hạn", s.expires && time(s.expires)],
-              ["Cách tải", "Chrome, đang đăng nhập Google"],
-              ["Link", s.url],
-            ]);
         continue;
       }
       const tag = mediaTag(x.url);
@@ -123,17 +95,6 @@ function linkList(tabs, now = new Date()) {
 async function collectLinks(first) {
   await flushAll();
   const read = async () => Object.entries(await S.get(null));
-  // Playable versions of a Drive file are listed only if Google allows it.
-  const unchecked = (await read()).flatMap(([k, v]) =>
-    /^tab\d+$/.test(k)
-      ? (v.items || [])
-          .filter((x) => x.drive && !driveAccess(x.access).ready)
-          .map((x) => [x, Number(k.slice(3))])
-      : [],
-  );
-  await Promise.all(
-    unchecked.slice(0, 20).map(([x, id]) => checkDrive(x, id).catch(() => {})),
-  );
   const tabs = [];
   for (const [k, v] of await read()) {
     if (!/^tab\d+$/.test(k) || !v.items?.length) continue;

@@ -334,138 +334,51 @@ const done = [];
         ]),
       ).streams;
 
-    // An open file: the original, each quality, and the sound.
+    // Detection, popup, and link export do not contact the official endpoint.
     const a = await open(`https://drive.google.com/file/d/${OPEN}/view`);
-    const pick = a.ui.getByLabel("Chất lượng video");
-    await a.ui.getByText(/chưa quét virus/).waitFor({ timeout: 8000 });
-    const names = await pick.locator("option").allInnerTexts();
-    assert.equal(names.length, 4);
-    assert.match(names[0], /^Tệp gốc · 1536\.00 MB · đủ hình và tiếng$/);
-    assert.match(names[1], /^1080p · Full HD · H\.264 · tự ghép tiếng · /);
-    assert.match(names[2], /^720p · HD/);
-    assert.match(names[3], /^Chỉ tiếng · M4A/);
-    assert.match(
-      await a.ui.locator("article strong").first().innerText(),
-      /^Bài giảng 1\.mp4$/,
-    );
-    await a.ui.getByText("Copy link", { exact: true }).click();
-    await pick.selectOption("v137");
+    await a.ui.getByText(/Chất lượng xem trước: .*1080p, 720p/).waitFor();
+    assert.equal(await a.ui.getByLabel("Chất lượng video").count(), 0);
+    assert(await a.ui.getByText("Tải video", { exact: true }).isEnabled());
     await a.ui.getByText("Copy link", { exact: true }).click();
     assert.deepEqual(await a.ui.evaluate(() => copied), [
       "https://drive.google.com/uc?export=download&id=" + OPEN,
-      [media(OPEN, 137, true), media(OPEN, 140, true)].join("\n"),
     ]);
+    const official = (id) =>
+      log.filter((r) => r.url.includes("/uc?") && r.url.includes(id));
+    assert.equal(official(OPEN).length, 0);
     assert.equal(log.filter((r) => /videoplayback/.test(r.url)).length, 0);
-    done.push("Drive list");
-    // Picture and sound in parts, merged by the Companion.
     await a.ui.getByText("Tải video", { exact: true }).click();
-    await a.ui.getByText(/^✓ Đã tải xong/).waitFor({ timeout: 40000 });
-    assert.match(
-      await a.ui.locator("article").first().innerText(),
-      /Đã ghép hình \+ tiếng vào MP4/,
-    );
-    for (let i = 0; i < 40 && saved().length !== 1; i++)
-      await a.ui.waitForTimeout(100);
-    assert.deepEqual(saved(), ["Bài giảng 1.mp4"]);
-    assert.deepEqual(
-      probe("Bài giảng 1.mp4").map((s) => [s.codec_type, s.height]),
-      [
-        ["video", 1080],
-        ["audio", undefined],
-      ],
-    );
-    const parts = log.filter((r) => /videoplayback/.test(r.url));
-    assert(parts.length >= 4 && parts.every((r) => /^bytes=\d/.test(r.range)));
-    assert.deepEqual(
-      [...new Set(parts.map((r) => r.url))].sort(),
-      [media(OPEN, 137, true), media(OPEN, 140, true)].sort(),
-    );
-    done.push("parts and merge");
-    // One file whose size Google did not say.
-    await pick.selectOption("v22");
-    await a.ui.getByText("Tải lại", { exact: true }).click();
-    const file = "Bài giảng 1 (1).mp4";
-    for (let i = 0; i < 100 && !saved().includes(file); i++)
-      await a.ui.waitForTimeout(100);
-    assert(fs.readFileSync(out + "/" + file).equals(files[22]));
-    await a.ui.getByText("Tải lại", { exact: true }).waitFor();
-    // The original file, through the official page.
-    await pick.selectOption("original");
-    await a.ui.getByText("Tải lại", { exact: true }).click();
-    for (let i = 0; i < 100 && saved().length < 3; i++)
-      await a.ui.waitForTimeout(100);
-    assert(
-      fs.readFileSync(out + "/Bài giảng 1 (2).mp4").equals(files[22]),
-      "original",
-    );
-    await a.ui.getByText("Tải lại", { exact: true }).waitFor();
-    done.push("single file and original");
-    // Cancel, then a server that refuses the later parts.
-    mode.slow = true;
-    await pick.selectOption("v137");
-    await a.ui.getByText("Tải lại", { exact: true }).click();
-    await a.ui.getByText("Hủy tải", { exact: true }).click();
-    await a.ui.getByText("Đã hủy", { exact: true }).waitFor({ timeout: 8000 });
-    mode.slow = false;
-    mode.refuse = true;
-    await a.ui.getByText("Thử lại", { exact: true }).click();
-    await a.ui.getByText(/ERR_DRIVE_LINK/).waitFor({ timeout: 15000 });
-    mode.refuse = false;
-    assert.equal(saved().length, 3);
-    done.push("cancel and refusal");
-    // Without the Companion both files stay, with names that it can pair later.
-    fs.rmSync(native);
-    await a.ui.getByText("Thử lại", { exact: true }).click();
-    await a.ui
-      .getByText(/Đã lưu hai tệp hình và tiếng riêng/)
-      .waitFor({ timeout: 40000 });
-    assert.deepEqual(
-      saved().filter((n) => /audio|video/.test(n)),
-      ["Bài giảng 1.audio.m4a", "Bài giảng 1.video1080p.mp4"],
-    );
-    connect();
-    done.push("without Companion");
-
-    // The owner switched downloads off.
-    const b = await open(`https://drive.google.com/file/d/${LOCKED}/view`);
-    await b.ui.getByText(/Google xác nhận tệp bị giới hạn quyền tải/).waitFor({ timeout: 8000 });
-    await b.ui.getByText(/Google: The owner has disabled/).waitFor();
-    assert.equal(
-      await b.ui.locator("#list button", { hasText: "Tải video" }).isDisabled(),
-      true,
-    );
-    const code = await b.ui.evaluate(() =>
-      request("download", items[0], { quality: "v137" }).catch(
-        (e) => e.message,
-      ),
-    );
-    assert.equal(code, "ERR_DRIVE_DENIED");
-    done.push("locked file");
-
-    // An unclear refusal is not called the choice of the owner.
-    const o = await open(`https://drive.google.com/file/d/${ODD}/view`);
-    const save = o.ui.locator("#list").getByText("Tải video", { exact: true });
-    await o.ui.getByText(/Chưa rõ quyền tải.*ERR_DRIVE_UNKNOWN/).waitFor();
-    await o.ui.getByText("Google: HTTP 403").waitFor();
-    await o.ui.getByText(/Thông tin tìm thấy: .*1080p, 720p, tiếng/).waitFor();
-    assert(await save.isDisabled());
-    assert(!/Google xác nhận tệp bị giới hạn quyền tải/.test(await o.ui.locator("#list").innerText()));
-    if (process.env.SHOT) await o.ui.screenshot({ path: process.env.SHOT });
-    mode.well = true;
-    await o.ui.getByText("Kiểm tra lại", { exact: true }).click();
-    await o.ui.getByLabel("Chất lượng video").waitFor();
-    assert(await save.isEnabled());
-    // Not shared with this account.
-    const n = await open(`https://drive.google.com/file/d/${UNSHARED}/view`);
-    await n.ui.getByText(/chưa được chia sẻ.*ERR_DRIVE_ACCESS/).waitFor();
-    // The answer takes a while: the button waits for it.
-    const l = await open(`https://drive.google.com/file/d/${LATE}/view`);
-    const wait = l.ui.locator("#list").getByText("Tải video", { exact: true });
-    await l.ui.getByText(/Đang hỏi Google/).waitFor();
-    assert(await wait.isDisabled());
-    await l.ui.getByLabel("Chất lượng video").waitFor({ timeout: 12000 });
-    assert(await wait.isEnabled());
-    done.push("unknown, not shared and late answers");
+    await a.ui.getByText("Đã mở tải trong Google Drive").waitFor();
+    const actual = await ctx
+      .waitForEvent("page", {
+        predicate: (p) => p !== a.p && p !== a.ui,
+        timeout: 1000,
+      })
+      .catch(() =>
+        ctx
+          .pages()
+          .find((p) => p.url().includes("/uc?") && p.url().includes(OPEN)),
+      );
+    assert(actual);
+    await actual.locator("#download-form").waitFor();
+    assert.equal(official(OPEN).length, 1);
+    assert.equal(saved().length, 0);
+    assert.equal(log.filter((r) => /videoplayback/.test(r.url)).length, 0);
+    // Other server responses are handled in Chrome, not interpreted by the popup.
+    for (const id of [LOCKED, ODD, UNSHARED, LATE]) {
+      const b = await open(`https://drive.google.com/file/d/${id}/view`);
+      assert(await b.ui.getByText("Tải video", { exact: true }).isEnabled());
+      assert.equal(official(id).length, 0);
+      if (id !== LATE) {
+        await b.ui.getByText("Tải video", { exact: true }).click();
+        await b.ui.getByText("Đã mở tải trong Google Drive").waitFor();
+        await b.ui.waitForTimeout(300);
+        assert.equal(official(id).length, 1);
+      }
+      assert.equal(saved().length, 0);
+    }
+    assert.equal(log.filter((r) => /videoplayback/.test(r.url)).length, 0);
+    done.push("Drive official navigation and no permission probes");
 
     // Facebook: which post each source belongs to, and a preview.
     const c = await open("https://www.facebook.com/", 2500);
@@ -589,12 +502,20 @@ const done = [];
     const list = await take(c.ui, () => c.ui.click("#saveLinks"));
     assert(list.indexOf("facebook.com") < list.indexOf("drive.google.com"));
     assert(list.includes("Tên: Minh Trần - Sửa xe đạp"));
-    assert(list.includes("Link: " + media(OPEN, 137, true)));
+    assert(
+      list.includes(
+        "Link: https://drive.google.com/uc?export=download&id=" + OPEN,
+      ),
+    );
     assert(!list.includes("videoplayback?id=" + LOCKED));
     const guide = await ctx.newPage();
     await guide.goto(ORIGIN + "setup.html");
     const again = await take(guide, () => guide.click("#saveLinks"));
-    assert(again.includes("Link: " + media(OPEN, 137, true)));
+    assert(
+      again.includes(
+        "Link: https://drive.google.com/uc?export=download&id=" + OPEN,
+      ),
+    );
     await guide.getByText(/^Đã lưu \d+ link/).waitFor();
     // The error report still has no address.
     const report = await a.ui.evaluate(async () => {

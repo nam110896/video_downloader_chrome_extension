@@ -71,12 +71,7 @@ const generic = {
       return is("DRM_PROTECTED");
     if (blocked || this.partial(item)) return is("UNSUPPORTED");
     if (item.unverified) return is("UNKNOWN");
-    if (item.drive) {
-      const { ready, state } = driveAccess(item.access);
-      if (ready) return is("AVAILABLE", true);
-      if (state === DRIVE.RESTRICTED) return is("ACCESS_DENIED");
-      return is("UNKNOWN", true);
-    }
+    if (item.drive) return is("UNKNOWN", true);
     if (refused(job?.error)) return is("ACCESS_DENIED");
     if (!stream(item)) return is("AVAILABLE", true);
     // The playlist is read only after a click.

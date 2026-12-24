@@ -209,6 +209,40 @@ function boot() {
       }),
       want,
     );
+  // Cross-origin embed on the host pattern supplied by the user. The URL,
+  // IP and response are synthetic, so no actual site or content is fetched.
+  const fixture = {
+    tabId: 12,
+    frameId: 1,
+    parentFrameId: 0,
+    statusCode: 200,
+    ip: "8.8.8.8",
+    initiator: "https://tvphim.buzz",
+    responseHeaders: [{ name: "Content-Type", value: "text/html" }],
+  };
+  assert.equal(
+    ctx.detect({
+      ...fixture,
+      url: "https://embed11.streamc.xyz/fixture",
+      type: "sub_frame",
+    }),
+    "html",
+  );
+  assert.equal(
+    ctx.detect({
+      ...fixture,
+      initiator: "https://embed11.streamc.xyz",
+      url: "https://embed11.streamc.xyz/test-fixture.m3u8",
+      type: "xmlhttprequest",
+      responseHeaders: [
+        { name: "Content-Type", value: "application/vnd.apple.mpegurl" },
+      ],
+    }),
+    "hls",
+  );
+  await vm.runInContext("flushAll()", ctx);
+  assert.equal(data.tab12.items[0].iframe, "https://embed11.streamc.xyz");
+  assert.equal(data.tab12.items[0].type, "hls");
   const master = data.tab5.items.find((x) => x.type === "hls");
   const movie = "Đấu Phá Thương Khung Phần 5-6 Tập 219 Thuyết Minh";
   assert(

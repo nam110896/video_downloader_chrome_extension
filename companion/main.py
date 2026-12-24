@@ -7,7 +7,7 @@ from PySide6.QtWidgets import (QApplication,QFileDialog,QLabel,
                                QMessageBox,QProgressBar,QPushButton,QVBoxLayout,QWidget)
 
 NAME='com.vsd.downloader'
-VERSION='1.15.0'
+VERSION='1.15.3'
 ROOT=Path(sys.executable if getattr(sys,'frozen',False) else __file__).resolve().parent
 CONFIG=ROOT/(NAME+'.json')
 # Fixed by "key" in extension/manifest.json, so nobody has to copy it.

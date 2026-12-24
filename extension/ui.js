@@ -15,14 +15,18 @@ const titles = new Map();
 let names = {};
 // Video files playing inside the popup, so the user sees what a source is.
 const previews = new Map();
-const asked = new Set();
 const PLAIN =
   /^(facebook|instagram|tiktok|watch|reels?|x|twitter|reddit|google drive)?$/i;
 // The post, the file, or the page. A page that only says "Facebook" does not
 // tell videos apart, so length and id are added.
 function titleOf(x) {
   const tag = mediaTag(x.url);
-  const known = titles.get(x.id) || x.title || names[tag?.video] || x.name;
+  const known =
+    titles.get(x.id) ||
+    (x.drive && x.name) ||
+    x.title ||
+    names[tag?.video] ||
+    x.name;
   if (known) return known;
   const page = String(tab.title || "")
     .replace(/^\(\d+\+?\)\s*/, "")
@@ -122,9 +126,17 @@ function renderStatus(a, x) {
     box,
     "strong",
     (j.state === "completed" ? "✓ " : "") +
-      labels[j.state] +
+      (j.driveOfficial && j.state === "external"
+        ? "Đã mở tải trong Google Drive"
+        : labels[j.state]) +
       (j.size ? " · " + mb(j.size) : ""),
   );
+  if (j.driveOfficial && j.state === "external")
+    add(
+      box,
+      "small",
+      "Theo dõi trong Chrome Downloads. Google xử lý yêu cầu tải.",
+    );
   const f = j.failure;
   if (j.error) add(box, "p", describe(j.error, f)).className = "error";
   if (f) {
@@ -168,7 +180,7 @@ function renderStatus(a, x) {
     add(
       box,
       "p",
-      "Đã lưu hai tệp hình và tiếng riêng. Mở Companion 1.15.0 rồi bấm Ghép tệp để có một tệp MP4.",
+      "Đã lưu hai tệp hình và tiếng riêng. Mở Companion 1.15.3 rồi bấm Ghép tệp để có một tệp MP4.",
     );
   if (j.mediaQuality?.declared)
     add(
@@ -574,7 +586,9 @@ function card(x, parent) {
       "small",
       state === "REQUIRES_MUXING" && !prefs.autoMerge
         ? "Tải được · Chỉ lưu hình vì đã tắt tự ghép tiếng"
-        : CAPABILITY[state],
+        : x.drive
+          ? "Đã phát hiện video"
+          : CAPABILITY[state],
     );
   if (x.unverified) {
     btn(row, "Tải xuống", () => {}, true).disabled = true;
@@ -752,68 +766,32 @@ function preview(a, x, row) {
 }
 function driveCard(a, x, row, start, job, again) {
   const busy = active(job?.state);
-  const { state, error, pending, ready, size, note, status, unscanned } =
-    driveAccess(x.access);
-  const list = driveChoices(x.drive.streams);
-  if (!ready) {
+  const heights = [
+    ...new Set(
+      x.drive.streams.filter((s) => s.height > 0).map((s) => s.height),
+    ),
+  ].sort((a, b) => b - a);
+  if (heights.length)
     add(
       a,
-      "p",
-      pending ? "Đang hỏi Google về quyền tải tệp này…" : describe(error),
-    ).className = pending || state === DRIVE.UNKNOWN ? "" : "error";
-    if (note || status)
-      add(a, "small", "Google: " + (note || "HTTP " + status));
-    const facts = [
-      x.drive.duration && clock(x.drive.duration),
-      list.map((c) => (c.lines ? c.lines + "p" : "tiếng")).join(", "),
-    ].filter(Boolean);
-    if (state === DRIVE.UNKNOWN && facts.length)
-      add(a, "small", "Thông tin tìm thấy: " + facts.join(" · "));
-    btn(row, "Tải video", () => {}, true).disabled = true;
-    btn(row, "Kiểm tra lại", () => request("drive", x).then(reload));
-    btn(row, "Mở trong Drive", () =>
-      chrome.tabs.create({ url: driveAddress("view", x.drive) }),
+      "small",
+      "Chất lượng xem trước: " + heights.map((h) => h + "p").join(", "),
     );
-    return () => driveAddress("view", { ...x.drive, user: "" });
-  }
-  const sel = document.createElement("select");
-  a.insertBefore(sel, row);
-  sel.setAttribute("aria-label", "Chất lượng video");
-  sel.hidden = busy;
   add(
-    sel,
-    "option",
-    ["Tệp gốc", size && mb(size), "đủ hình và tiếng"]
-      .filter(Boolean)
-      .join(" · "),
-  ).value = "original";
-  for (const c of list)
-    add(
-      sel,
-      "option",
-      [c.label, c.size && mb(c.size)].filter(Boolean).join(" · "),
-    ).value = c.id;
-  const wish = Number(prefs.preferQuality) || 0;
-  const liked = wish && list.find((c) => c.lines && c.lines <= wish)?.id;
-  const wanted = choices.get(x.id) || liked || "original";
-  sel.value = list.some((c) => c.id === wanted) ? wanted : "original";
-  sel.onchange = () => choices.set(x.id, sel.value);
-  if (unscanned && !busy)
-    add(a, "small", "Google chưa quét virus tệp gốc vì tệp lớn.");
+    a,
+    "small",
+    "Tải tệp gốc qua Google Drive. Tên và vị trí lưu do Google và Chrome xử lý.",
+  );
   btn(
     row,
     again || "Tải video",
-    () => start({ quality: sel.value }),
-    job?.state !== "completed",
+    () => start({ quality: "original" }),
+    true,
   ).disabled = busy;
-  // The link of the chosen version. A pair has two links.
-  return () =>
-    sel.value === "original"
-      ? driveAddress("download", { ...x.drive, user: "" })
-      : list
-          .find((c) => c.id === sel.value)
-          .parts.map((p) => p.url)
-          .join("\n");
+  btn(row, "Mở trong Drive", () =>
+    chrome.tabs.create({ url: driveAddress("view", x.drive) }),
+  );
+  return () => driveAddress("download", x.drive);
 }
 function providerCard(list, site) {
   $("state").textContent = "● " + site.name;
@@ -921,6 +899,7 @@ function render() {
       !items.some((x) => stream(x) && String(x.frame) === s.split("|")[0]),
   );
   main.forEach((x) => card(x, list));
+  if (shown.length) youtubeHelp(list);
   if (rest.length) {
     const more = add(list, "details");
     more.className = "more";
@@ -952,17 +931,6 @@ async function reload() {
   items = data.items || [];
   segments = data.segments || [];
   names = data.names || {};
-  for (const x of items)
-    if (
-      x.drive &&
-      !driveAccess(x.access).ready &&
-      !asked.has(x.id) &&
-      asked.size < 10
-    ) {
-      asked.add(x.id);
-      // The stored answer redraws the card.
-      request("drive", x).catch(fail);
-    }
   const records = await S.get(
     items.flatMap((x) => ["job:" + x.id, "subs:" + x.id]),
   );

@@ -53,7 +53,36 @@ function publicIP(ip = "") {
 // A cached response has no IP. It must not lock a source already verified.
 function merge(prev, x) {
   if (!prev) return x;
-  return { ...prev, ...x, unverified: !!(prev.unverified && x.unverified) };
+  const out = {
+    ...prev,
+    ...x,
+    unverified: !!(prev.unverified && x.unverified),
+  };
+  if (prev.drive && x.drive) {
+    delete out.access; // Remove cached data from releases before 1.15.2.
+    const sameAccount =
+      prev.drive.user === x.drive.user && prev.drive.key === x.drive.key;
+    if (sameAccount) {
+      // Keep the metadata for formats arriving in separate responses.
+      // Keys are scoped to the same Drive file and account, not playback URLs.
+      const formats = new Map();
+      for (const { url, ...metadata } of [
+        ...prev.drive.streams,
+        ...x.drive.streams,
+      ])
+        formats.set(metadata.itag, metadata);
+      out.drive = {
+        ...prev.drive,
+        ...x.drive,
+        streams: [...formats.values()].slice(-40),
+        duration: x.drive.duration || prev.drive.duration,
+      };
+    } else {
+      delete out.name;
+      if (x.name) out.name = x.name;
+    }
+  }
+  return out;
 }
 async function fingerprint(url) {
   const hash = await crypto.subtle.digest(
@@ -157,7 +186,9 @@ function flush(id) {
       await S.set({ [key]: value });
     }
     await badge(id, items.filter((x) => !isSub(x) && !x.group).length);
-    if (batch.items.size) Suggest.tell(id);
+    if (batch.items.size) {
+      Suggest.tell(id);
+    }
   });
 }
 function flushAll() {
@@ -244,6 +275,11 @@ function detect(d) {
     }
     return d.type === "media" ? "unknown" : "other";
   }
+  if (
+    driveMedia(d.url) &&
+    /^(https:\/\/)(drive|docs)\.google\.com(?:[/:]|$)/.test(d.initiator || "")
+  )
+    return "drivePart";
   const url = fileAddress(d.url);
   // The length of one piece is not the size of the file.
   const size =

@@ -1,4 +1,4 @@
-VIDEO STREAM DOWNLOADER 1.15.0 - CÀI ĐẶT
+VIDEO STREAM DOWNLOADER 1.15.3 - CÀI ĐẶT
 
 1. Giải nén toàn bộ tệp ZIP vào một thư mục cố định, ví dụ D:\VideoDownloader.
    Không chạy trực tiếp trong cửa sổ ZIP.
@@ -15,11 +15,13 @@ VIDEO STREAM DOWNLOADER 1.15.0 - CÀI ĐẶT
 SỬ DỤNG
    Mở trang có video, bấm phát, bấm icon tải ở góc phải trên của video,
    hoặc bấm biểu tượng tiện ích rồi bấm "Tải MP4".
-   Google Drive: mở video có quyền tải, bấm biểu tượng tiện ích, chọn tệp gốc hoặc chất lượng.
+   Google Drive: mở video, extension tự phát hiện tên và thông tin chất lượng.
+   Bấm Tải video để mở tải tệp gốc chính thức. Theo dõi Chrome Downloads.
+   Chất lượng xem trước chỉ là thông tin. Có thể ghép các tệp có sẵn bằng Companion.
    YouTube: nếu không có nguồn tương thích, dùng nút YouTube Studio để tải video của mình.
    Lưu mọi link tìm được: Cài đặt, bấm "Lưu danh sách link (TXT)".
 
-NÂNG CẤP TỪ 1.9.0 ĐẾN 1.14.1 (không cần xóa tiện ích)
+NÂNG CẤP TỪ 1.9.0 ĐẾN 1.15.2 (không cần xóa tiện ích)
    1. Đóng cửa sổ Companion.
    2. Giải nén gói mới, chép đè hai thư mục extension và Windows vào chỗ cũ.
    3. Ở chrome://extensions, bấm nút mũi tên tròn (Tải lại) tại tiện ích.
