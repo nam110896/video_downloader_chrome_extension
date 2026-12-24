@@ -530,6 +530,15 @@ const ok = (name) => done.push(name);
     for (const host of ["www.youtube.com", "www.netflix.com"]) {
       p = await open("/hls", host);
       await none(p, 1200);
+      // YouTube has no button on the page, but the popup offers the source.
+      const list = await ctx.newPage();
+      await list.goto(sw.url().replace("worker.js", "index.html#" + p.tab));
+      await list.waitForFunction(() => document.querySelector("article"));
+      assert.equal(
+        await list.getByText("Tải MP4", { exact: true }).count(),
+        host === "www.youtube.com" ? 1 : 0,
+      );
+      await list.close();
       await p.close();
     }
     ok("protected players and official-only platforms get no button");

@@ -1,4 +1,4 @@
-# Danh sách chức năng, bản 1.11.0
+# Danh sách chức năng, bản 1.11.1
 
 Đối chiếu với bản 1.9.0 (commit `a0c48de`). Mọi chức năng cũ được giữ. "Hoạt động" nghĩa là kiểm thử ghi ở cột cuối đã chạy đạt với mẫu tự tạo trên Linux. Mục có "(CI)" chạy trên GitHub Actions. Không có dòng nào là cam kết tương thích với một trang web cụ thể.
 
@@ -26,7 +26,7 @@
 | Popup gọn, sáng/tối, 380 đến 440 px | extension/index.html, style.css | Hoạt động | popup |
 | Chỉ kết nối địa chỉ công khai, ghim IP | companion/engine.py | Hoạt động | test_addresses |
 | hướng dẫn chính thức cho Netflix, không tải, không ghi | extension/provider.js | Hoạt động | provider, provider-browser |
-| mã "chưa xác nhận DRM", trình phát có khóa | extension/player.js, companion/engine.py | Hoạt động | provider-browser, test_unconfirmed_protection |
+| mã "chưa xác nhận DRM" khi tệp có dấu hiệu lạ | companion/engine.py | Hoạt động | test_unconfirmed_protection |
 | recorder kiểm tra khóa trong khung con | extension/capture-worker.js | Hoạt động | provider-browser, record (CI) |
 | tạm dừng và nối tiếp MP4 trực tiếp | extension/downloads.js, ui.js | Hoạt động | provider-browser |
 | báo lệch phiên bản Companion | extension/ui.js, companion/main.py | Hoạt động | popup, test_versions |

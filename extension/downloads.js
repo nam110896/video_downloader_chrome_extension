@@ -613,12 +613,6 @@ async function handle(m) {
     const page = await chrome.tabs.get(m.tab).catch(() => null);
     if (providerOf(page?.url))
       throw Error("ERR_PROVIDER_OFFICIAL_OFFLINE_ONLY");
-    if (m.action === "download" && page?.url) {
-      const site = adapterFor(new URL(page.url).hostname);
-      const x = (await jobFor("tab" + m.tab))?.items.find((i) => i.id === m.id);
-      if (x && !isSub(x) && (site.notice || site.partial(x)))
-        throw Error("ERR_PLATFORM_DOWNLOAD_ONLY");
-    }
   }
   if (m.action === "scan") return scanPlayers(m.tab);
   if (m.action === "ping") {
@@ -664,10 +658,6 @@ async function handle(m) {
   if (x.unverified && !controls.includes(m.action)) {
     Live.app(m.tab, x, "extension", "playlist", 0, "ERR_INVALID_MEDIA_URL");
     throw Error("ERR_INVALID_MEDIA_URL");
-  }
-  if (x.guarded && ["analyze", "download"].includes(m.action)) {
-    Live.app(m.tab, x, "extension", "format", 0, "ERR_PROTECTION_UNCONFIRMED");
-    throw Error("ERR_PROTECTION_UNCONFIRMED");
   }
   if (m.action === "analyze" && stream(x))
     return analyze(x, m.tab, x.type === "dash" ? m.parsed : null);

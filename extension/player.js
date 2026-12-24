@@ -74,10 +74,7 @@ async function scanPlayers(tabId) {
   return serialize(async () => {
     const key = "tab" + tabId;
     const data = (await jobFor(key)) || { items: [], frames: {}, segments: [] };
-    for (const x of data.items) {
-      delete x.player;
-      delete x.guarded;
-    }
+    for (const x of data.items) delete x.player;
     const summary = {
       frames: frames.length,
       videos: found.length,
@@ -100,10 +97,6 @@ async function scanPlayers(tabId) {
       if (video.protected) summary.protected++;
       if (video.blob) {
         summary.blob++;
-        // The player uses keys, but which playlist it reads is not known.
-        if (video.protected)
-          for (const x of data.items)
-            if (stream(x) && x.frame === video.frame) x.guarded = true;
         continue;
       }
       if (!video.url) continue;

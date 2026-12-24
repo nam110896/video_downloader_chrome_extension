@@ -278,20 +278,12 @@ const v=document.querySelector("video");await v.setMediaKeys(await a.createMedia
       await fake.p.close();
     }
 
-    // 3. A player that uses keys, playlist not proven: stop and say it is unconfirmed.
+    // 3. Keys in a player prove nothing about a playlist of the page. The popup
+    // offers it, and encryption in the playlist or the file is checked later.
     const keys = await open("player.example.org", "/keys");
     assert.equal(await keys.p.title(), "ready");
-    const [item] = await keys.items();
-    assert.equal(item.guarded, true);
-    assert.match(
-      await keys.ui.locator("#list").innerText(),
-      /chưa xác nhận DRM/,
-    );
-    assert.equal(await keys.ui.getByText("Tải MP4").count(), 0);
-    assert.equal(
-      await code(keys.ui, "download", item),
-      "ERR_PROTECTION_UNCONFIRMED",
-    );
+    assert.equal((await keys.items()).length, 1);
+    assert(await keys.ui.getByText("Tải MP4", { exact: true }).isEnabled());
 
     // The recorder must notice keys in a frame of another site too.
     const outer = await open("site.example.org", "/outer");

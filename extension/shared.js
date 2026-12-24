@@ -10,8 +10,6 @@ const messages = {
   ERR_DRM_PROTECTED: "Có dấu hiệu mã hóa. Chỉ sử dụng nguồn không được bảo vệ.",
   ERR_PROVIDER_OFFICIAL_OFFLINE_ONLY:
     "Dịch vụ này chỉ cho xem offline trong ứng dụng chính thức. Bấm Cách xem offline để đọc hướng dẫn của họ.",
-  ERR_PLATFORM_DOWNLOAD_ONLY:
-    "Nền tảng này chỉ cho lưu video bằng chức năng của họ. Dùng nút tải hoặc lưu trên trang.",
   ERR_PROTECTION_UNCONFIRMED:
     "Nguồn có dấu hiệu bảo vệ nhưng chưa xác nhận DRM nên đã dừng. Chọn nguồn khác hoặc dùng chức năng tải của trang.",
   ERR_DOWNLOAD_FAILED:
@@ -78,7 +76,7 @@ const messages = {
   ERR_STORAGE_FAILED:
     "Không truy cập được bộ nhớ. Xóa danh sách cũ rồi thử lại.",
   ERR_COMPANION_UPDATE:
-    "Companion đang dùng là bản cũ. Hãy thay thư mục Windows bằng bản trong gói Full 1.11.0.",
+    "Companion đang dùng là bản cũ. Hãy thay thư mục Windows bằng bản trong gói Full 1.11.1.",
   ERR_COMPANION_DISCONNECTED:
     "Chưa kết nối Companion. Mở Windows\\Companion.exe, phần mềm sẽ tự kết nối.",
   ERR_INVALID_MEDIA_URL: "Nguồn không còn hợp lệ. Quét lại tab đang phát.",

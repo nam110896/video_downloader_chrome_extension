@@ -508,14 +508,9 @@ function card(x, parent) {
     add(a, "p", messages.ERR_DRM_PROTECTED);
     return;
   }
-  if (x.guarded) {
-    add(a, "p", describe("ERR_PROTECTION_UNCONFIRMED")).className = "error";
-    a.append(info);
-    return;
-  }
   const site = adapterFor(tab.url && new URL(tab.url).hostname);
   const { state } = site.getDownloadCapability(x, null, job);
-  if (!isSub(x) && !job && (x.id === focused || state === "UNSUPPORTED"))
+  if (!isSub(x) && !job && x.id === focused)
     add(
       a.querySelector(".status"),
       "small",
@@ -523,16 +518,6 @@ function card(x, parent) {
         ? "Tải được · Chỉ lưu hình vì đã tắt tự ghép tiếng"
         : CAPABILITY[state],
     );
-  const why = isSub(x)
-    ? ""
-    : site.notice ||
-      (site.partial(x) &&
-        "Trang chỉ gửi video này theo từng mảnh nên chưa lấy được tệp đầy đủ. Dùng chức năng lưu của trang.");
-  if (why) {
-    add(a, "p", why);
-    a.append(info);
-    return;
-  }
   if (x.unverified) {
     btn(row, "Tải xuống", () => {}, true).disabled = true;
     add(
@@ -987,10 +972,8 @@ async function init() {
     x &&
     stream(x) &&
     !x.analysis &&
-    !x.guarded &&
     !x.unverified &&
     !x.blockedByPlayer &&
-    !adapterFor(new URL(tab.url).hostname).notice &&
     !active(jobs[x.id]?.state)
   )
     await analyzeSource(x);

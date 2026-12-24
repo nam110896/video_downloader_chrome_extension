@@ -56,9 +56,8 @@ const generic = {
   getSubtitleTracks(item) {
     return item.analysis?.subtitles || [];
   },
-  // Said in the popup instead of a download button that would fail.
-  notice: "",
-  // A part of a file is not a video that can be saved.
+  // Only for the button on the page: a part of a file is not suggested.
+  // The popup still lists it with a download button.
   partial: () => false,
   getDownloadCapability(item, video, job) {
     const is = (state, offer = false) => ({ state, offer });
@@ -67,7 +66,6 @@ const generic = {
     const blocked = item.analysis?.blocked;
     if (
       item.blockedByPlayer ||
-      item.guarded ||
       (blocked && problem(blocked) === "ERR_DRM_PROTECTED")
     )
       return is("DRM_PROTECTED");
@@ -110,11 +108,10 @@ const platforms = [
     title: "[data-e2e=video-desc],[data-e2e=browse-video-desc],h1",
   },
   {
-    // It has its own download button, so nothing is offered next to it.
+    // Its segments often answer with a redirect, so the page gets no button.
+    // The popup works as on any other site.
     name: "youtube",
     hosts: ["youtube.com", "youtube-nocookie.com"],
-    notice:
-      "YouTube chỉ cho lưu video bằng nút Tải xuống của họ. Video do bạn đăng có thể tải trong YouTube Studio.",
     getDownloadCapability(item, video) {
       return {
         state: video?.keys ? "DRM_PROTECTED" : "UNSUPPORTED",
