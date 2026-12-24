@@ -19,6 +19,8 @@
       })().finally(() => (creating = null));
     return creating;
   }
+  // One offscreen page serves recordings and downloads in parts.
+  self.openOffscreen = ensureDocument;
   const engine = (action, data = {}) =>
     runtime.sendMessage({ engine: action, ...data });
   function changed(id, reason) {

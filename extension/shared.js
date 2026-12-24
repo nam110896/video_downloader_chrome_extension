@@ -76,12 +76,18 @@ const messages = {
   ERR_STORAGE_FAILED:
     "Không truy cập được bộ nhớ. Xóa danh sách cũ rồi thử lại.",
   ERR_COMPANION_UPDATE:
-    "Companion đang dùng là bản cũ. Hãy thay thư mục Windows bằng bản trong gói Full 1.11.1.",
+    "Companion đang dùng là bản cũ. Hãy thay thư mục Windows bằng bản trong gói Full 1.12.0.",
   ERR_COMPANION_DISCONNECTED:
     "Chưa kết nối Companion. Mở Windows\\Companion.exe, phần mềm sẽ tự kết nối.",
   ERR_INVALID_MEDIA_URL: "Nguồn không còn hợp lệ. Quét lại tab đang phát.",
   ERR_BUSY: "Tác vụ đang chạy. Đợi hoàn tất hoặc hủy trước khi tải lại.",
   ERR_COPY: "Không sao chép được. Kiểm tra quyền clipboard.",
+  ERR_DRIVE_DENIED:
+    "Google không cho tài khoản này tải tệp. Chủ tệp đã tắt quyền tải xuống hoặc chưa chia sẻ cho bạn. Hãy xin chủ tệp mở quyền tải.",
+  ERR_DRIVE_QUOTA:
+    "Google báo tệp này đã hết lượt tải. Hãy thử lại sau vài giờ.",
+  ERR_DRIVE_LOGIN:
+    "Hãy đăng nhập Google trong Chrome bằng tài khoản xem được tệp, rồi thử lại.",
   ERR_CANCELLED: "Đã hủy thao tác. Có thể thử lại.",
 };
 function problem(e) {
@@ -146,3 +152,17 @@ function transition(job, state, props = {}) {
 const isSub = (x) => ["vtt", "srt", "ttml"].includes(x.type);
 const stream = (x) => ["hls", "dash"].includes(x.type);
 const identity = (x) => JSON.stringify([x.frame ?? 0, x.type, x.url]);
+// Saves a text file from an extension page.
+function saveTxt(name, text) {
+  const a = document.createElement("a");
+  const url = URL.createObjectURL(
+    new Blob(["\ufeff" + text], { type: "text/plain;charset=utf-8" }),
+  );
+  a.href = url;
+  a.download =
+    name + "-" + new Date().toISOString().replace(/[:.]/g, "-") + ".txt";
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}

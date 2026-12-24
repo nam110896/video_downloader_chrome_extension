@@ -83,6 +83,32 @@ const generic = {
 };
 const linesOf = (v) =>
   (v.width && v.width < v.height ? v.width : v.height) || 0;
+// Facebook and Instagram describe a video in its own address: id, length,
+// quality and which track it holds. Read here, never changed.
+const TAG_PARTS = {
+  video: "Chỉ có hình, không tiếng",
+  audio: "Chỉ có tiếng",
+};
+function mediaTag(url) {
+  try {
+    const u = new URL(url);
+    if (!/(^|\.)(fbcdn\.net|cdninstagram\.com)$/.test(u.hostname)) return null;
+    const text = atob(
+      (u.searchParams.get("efg") || "").replace(/-/g, "+").replace(/_/g, "/"),
+    );
+    const v = JSON.parse(text);
+    const kind = String(v.vencode_tag || "");
+    const seconds = Math.round(Number(v.duration_s));
+    return {
+      video: /^\d{6,24}$/.test(v.video_id) ? String(v.video_id) : "",
+      seconds: seconds > 0 && seconds < 1e6 ? seconds : 0,
+      lines: Number(kind.match(/(?:^|[_.])(\d{3,4})p?(?=$|[_.])/)?.[1]) || 0,
+      part: /audio/.test(kind) ? "audio" : /dash/.test(kind) ? "video" : "",
+    };
+  } catch {
+    return null;
+  }
+}
 // These players ask for byte ranges through the address itself.
 const inParts = (item) => /[?&]bytestart=/.test(item.url);
 const platforms = [
@@ -93,6 +119,34 @@ const platforms = [
     title:
       "[data-ad-preview=message],[data-ad-comet-preview=message],h2,h3,strong",
     partial: inParts,
+    // The name of the author and the text of the post, as shown on the page.
+    getMetadata(video) {
+      const meta = generic.getMetadata.call(this, video);
+      const card = this.getCard(video);
+      const text = (selector) =>
+        [...(card?.querySelectorAll(selector) || [])]
+          .map((el) => el.textContent.replace(/\s+/g, " ").trim())
+          .find(Boolean) || "";
+      const message = text(
+        "[data-ad-preview=message],[data-ad-comet-preview=message]",
+      );
+      const author = text("h2 a,h3 a,h4 a,h2,h3,h4,strong").slice(0, 40);
+      const link = [...(card?.querySelectorAll("a[href]") || [])]
+        .map((a) =>
+          a.href.match(
+            /\/(?:reel|videos(?:\/[^/?]+)?)\/(\d{6,24})|\/watch\/?\?(?:.*&)?v=(\d{6,24})/,
+          ),
+        )
+        .find(Boolean);
+      const page = location.pathname.match(/^\/reel\/(\d{6,24})/);
+      for (const id of [link?.[1] || link?.[2], !card && page?.[1]])
+        if (id && !meta.ids.includes(id)) meta.ids.unshift(id);
+      meta.title = [author !== message && author, message]
+        .filter(Boolean)
+        .join(" - ")
+        .slice(0, 100);
+      return meta;
+    },
   },
   {
     name: "instagram",

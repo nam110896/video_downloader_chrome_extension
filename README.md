@@ -1,4 +1,4 @@
-# Video Stream Downloader 1.11.1
+# Video Stream Downloader 1.12.0
 
 Tiện ích Chrome Manifest V3 có giao diện tiếng Việt, giúp tìm video và phụ đề rời trong tab đang phát mà không cần mở F12. Bạn chọn nguồn và bấm tải. Ứng dụng Windows đi kèm có thể ghép các luồng HLS/DASH được hỗ trợ thành MP4.
 
@@ -11,6 +11,17 @@ Tiện ích Chrome Manifest V3 có giao diện tiếng Việt, giúp tìm video 
 **Dùng:** mở trang có video, bấm phát, bấm biểu tượng tiện ích, bấm **Tải MP4**. Tệp nằm trong Downloads.
 
 **Nâng cấp từ 1.8.0 trở về trước:** gỡ tiện ích cũ trong Chrome rồi làm lại ba bước trên một lần, vì ID tiện ích đã được cố định. Các lựa chọn trong Cài đặt trở về mặc định.
+
+## Có gì mới trong 1.12.0
+
+- **Google Drive:** mở video trên Drive rồi mở popup để chọn **Tệp gốc**, từng chất lượng hoặc **Chỉ tiếng**. Các chất lượng được tải theo đoạn với 6 kết nối. Khi hình và tiếng nằm riêng, Companion 1.12.0 tự ghép. Không có Companion thì hai tệp được giữ lại để bấm **Ghép tệp**.
+- Chỉ tải được khi Google cho tài khoản đang đăng nhập tải tệp. Nếu chủ tệp đã tắt quyền tải xuống, popup ghi rõ và không tải. Tải theo đoạn cần chỗ trống khoảng gấp đôi dung lượng tệp trong lúc tải.
+- **Lưu danh sách link (TXT):** nút nằm đầu Cài đặt và trong trang Hướng dẫn cài đặt. Tệp có tên, chất lượng, dung lượng, giờ hết hạn, cách tải và địa chỉ của mọi nguồn trong các tab đang mở. Link có thể kèm chữ ký truy cập, đừng chia sẻ. Báo cáo lỗi TXT vẫn không chứa địa chỉ.
+- **Copy link** nằm ngay trên mỗi video.
+- **Facebook:** popup và tên tệp dùng người đăng và nội dung bài, kèm thời lượng, chất lượng, và ghi rõ nguồn chỉ có hình, chỉ có tiếng hoặc chỉ là một phần.
+- **Xem thử** video ngay trong popup trước khi tải.
+
+Sau khi cập nhật, tải lại các tab Drive và Facebook đang mở. Google Drive và Facebook được kiểm thử bằng trang giả lập, không phải trang thật.
 
 ## Có gì mới trong 1.11.1
 

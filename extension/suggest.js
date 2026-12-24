@@ -130,9 +130,11 @@ const Suggest = (() => {
       keys: v.keys === true,
       playing: v.playing === true,
       since: Number(v.since) || 0,
-      ids: Array.isArray(v.ids) ? v.ids.slice(0, 40) : [],
+      ids: Array.isArray(v.ids) ? v.ids.slice(0, 41).map(String) : [],
+      title: typeof v.title === "string" ? v.title.trim().slice(0, 100) : "",
     }));
     const found = list.map((v) => match(v, items, m.alone === true));
+    await remember(tab.id, list, found, data);
     const jobs = await S.get(found.filter(Boolean).map((x) => "job:" + x.id));
     const answers = list.map((v, i) => {
       const x = found[i];
@@ -167,6 +169,32 @@ const Suggest = (() => {
       found.filter((x, i) => x && answers[i].offer),
     ).catch(() => warn("ERR_STORAGE_FAILED"));
     return answers;
+  }
+  // Names of posts, so the popup can say what a source is. A video keeps its id
+  // when the page asks for another part or quality. Session memory only.
+  async function remember(id, list, found, data) {
+    const names = {},
+      titles = {};
+    list.forEach((v, i) => {
+      if (!v.title) return;
+      for (const k of v.ids) if (/^\d{6,24}$/.test(k)) names[k] ??= v.title;
+      const x = found[i];
+      if (x && found.filter((y) => y?.id === x.id).length === 1)
+        titles[x.id] = v.title;
+    });
+    const news =
+      Object.keys(names).some((k) => data?.names?.[k] !== names[k]) ||
+      data?.items.some((x) => titles[x.id] && x.title !== titles[x.id]);
+    if (!data || !news) return;
+    await serialize(async () => {
+      const now = await jobFor("tab" + id);
+      if (!now) return;
+      now.names = Object.fromEntries(
+        Object.entries({ ...now.names, ...names }).slice(-400),
+      );
+      for (const x of now.items) if (titles[x.id]) x.title = titles[x.id];
+      await S.set({ ["tab" + id]: now });
+    });
   }
   // Optional. Once for each source, and at most one in 30 seconds.
   async function announce(tab, items) {

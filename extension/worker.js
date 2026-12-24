@@ -5,6 +5,7 @@ importScripts(
   "subtitles.js",
   "tasks.js",
   "adapters.js",
+  "drive-formats.js",
 );
 const S = chrome.storage.session,
   L = chrome.storage.local;
@@ -134,7 +135,14 @@ function flush(id) {
       segments.every((s) => old.segments?.includes(s))
     )
       return;
-    const value = { items, frames, segments, time: Date.now() };
+    const { names } = old;
+    const value = {
+      items,
+      frames,
+      segments,
+      ...(names && { names }),
+      time: Date.now(),
+    };
     try {
       await S.set({ [key]: value });
     } catch {
@@ -300,5 +308,11 @@ chrome.alarms.onAlarm.addListener(() =>
     }
   }),
 );
-importScripts("suggest.js", "player.js", "downloads.js");
+importScripts(
+  "suggest.js",
+  "player.js",
+  "downloads.js",
+  "drive.js",
+  "links.js",
+);
 if (chrome.offscreen) importScripts("capture-worker.js");

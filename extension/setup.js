@@ -25,6 +25,15 @@ function refresh() {
   pinned().catch(() => {});
   if (!el("companion").classList.contains("ok")) check(true);
 }
+el("saveLinks").onclick = async () => {
+  const r = await chrome.runtime
+    .sendMessage({ action: "links", tab: 0 })
+    .catch(() => null);
+  if (r?.ok) saveTxt("VSD-Links", r.data.text);
+  el("linksResult").textContent = r?.ok
+    ? "Đã lưu " + r.data.count + " link vào Downloads."
+    : messages.ERR_STORAGE_FAILED;
+};
 el("check").onclick = () => check(false);
 // The user leaves to press the button in the Companion and then comes back.
 addEventListener("focus", refresh);

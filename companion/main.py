@@ -7,7 +7,7 @@ from PySide6.QtWidgets import (QApplication,QFileDialog,QLabel,
                                QMessageBox,QProgressBar,QPushButton,QVBoxLayout,QWidget)
 
 NAME='com.vsd.downloader'
-VERSION='1.11.1'
+VERSION='1.12.0'
 ROOT=Path(sys.executable if getattr(sys,'frozen',False) else __file__).resolve().parent
 CONFIG=ROOT/(NAME+'.json')
 # Fixed by "key" in extension/manifest.json, so nobody has to copy it.
@@ -70,10 +70,24 @@ def read_message(f):
         data.extend(b)
     return json.loads(data)
 
+def local_pair(m):
+    """Two files that the extension has just saved in one folder."""
+    if set(m)!={'action','video','audio','title'} or not all(isinstance(v,str) and 0<len(v)<=4096 for v in m.values()) or len(m['title'])>400:
+        raise ValueError()
+    video,audio=Path(m['video']),Path(m['audio'])
+    if (video==audio or video.parent!=audio.parent or video.suffix.lower() not in ('.mp4','.webm') or
+        audio.suffix.lower() not in ('.m4a','.weba') or
+        any(not p.is_absolute() or str(p).startswith(('\\\\','//')) or p.is_symlink() or not p.is_file() for p in (video,audio))):
+        raise ValueError()
+    # A picture that MP4 cannot hold is stored as MKV. Nothing is re-encoded.
+    return dict(action='join',type='pair',title=m['title'],folder=video.parent,mkv=True,pairs=[(video,audio,m['title'])])
+
 def receive(f):
     m=read_message(f)
     if m in ({'action':'ping'},{'action':'merge'}):
         return m
+    if isinstance(m,dict) and m.get('action')=='join':
+        return local_pair(m)
     if (not isinstance(m,dict) or not {'action','url','type','quality'}<=set(m)<={'action','url','type','quality','title','threads','naming','audio','container'} or
         not all(isinstance(v,str) for v in m.values()) or m['action']!='download' or
         m['type'] not in ('hls','dash') or len(m['quality'])>256 or len(m.get('title',''))>400 or
@@ -141,7 +155,7 @@ class Task(QThread):
         done=0
         for n,(video,audio,title) in enumerate(self.job['pairs'],1):
             self.job['current']=title
-            step=lambda p,text:self.progress.emit(p,f"{n}/{len(self.job['pairs'])} • {text}")
+            step=self.progress.emit if 'title' in self.job else lambda p,text:self.progress.emit(p,f"{n}/{len(self.job['pairs'])} • {text}")
             self.dest=combine(video,audio,auto_destination(title,self.job['folder']),step,self.isInterruptionRequested,self.quality.emit,self.job['mkv'])
             done+=1;self.job['done']=done
         self.progress.emit(100,'Hoàn tất')
@@ -228,7 +242,8 @@ class Window(QWidget):
 
     def start_auto(self):
         try:
-            self.begin(auto_destination(self.job['title']))
+            title,folder=self.job['title'],self.job.get('folder')
+            self.begin(auto_destination(title,folder) if folder else auto_destination(title))
         except (OSError,Problem):
             self.publish_diagnostic(dict(stage='download',status=0,code='storage'))
             self.publish('failed',error=UNKNOWN)
@@ -435,7 +450,7 @@ def main():
     src,dst=streams()
     job=receive(src)
     tool('ffmpeg');tool('ffprobe')
-    payload=json.dumps(dict(ok=True,progress=True,turbo=True,multi=True,control=True,videoOnly=True,version=VERSION,**({'oneClick':True} if 'title' in job else {}))).encode()
+    payload=json.dumps(dict(ok=True,progress=True,turbo=True,multi=True,control=True,videoOnly=True,join=True,version=VERSION,**({'oneClick':True} if 'title' in job else {}))).encode()
     dst.write(struct.pack('<I',len(payload))+payload);dst.flush()
     if job['action']=='ping':
         return 0

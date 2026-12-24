@@ -159,7 +159,8 @@ if (!globalThis.vsdDiscover) {
   function facts(v, state) {
     const src = v.currentSrc || v.src || "";
     const web = /^https?:/.test(src) && src.length <= 16384;
-    if (state.source !== src) {
+    // The text of a post can arrive after its video.
+    if (state.source !== src || !state.meta.title) {
       state.source = src;
       state.meta = adapter.getMetadata(v);
     }
@@ -172,6 +173,7 @@ if (!globalThis.vsdDiscover) {
       playing: !v.paused && !v.ended,
       since: state.since,
       ids: state.meta.ids,
+      title: state.meta.title,
     };
   }
   async function report() {

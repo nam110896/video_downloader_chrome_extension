@@ -1,13 +1,13 @@
 name: Extension integration
 on:
   push:
-    branches: [upgrade/v1.1-download-manager, fix/diagnostics-1.2, feature/video-recording-fallback, feature/live-stream-diagnostics, feature/one-click-best-quality, fix/hls-video-download-and-auto-merge, feature/multi-quality-parallel-av-merge, feature/simple-setup-and-ui, feature/1.10.0-provider-compatibility, feature/smart-video-discovery]
+    branches: [upgrade/v1.1-download-manager, fix/diagnostics-1.2, feature/video-recording-fallback, feature/live-stream-diagnostics, feature/one-click-best-quality, fix/hls-video-download-and-auto-merge, feature/multi-quality-parallel-av-merge, feature/simple-setup-and-ui, feature/1.10.0-provider-compatibility, feature/smart-video-discovery, feature/1.12.0-google-drive]
 permissions:
   contents: read
 jobs:
   chromium:
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -25,6 +25,7 @@ jobs:
       - run: npm run lint && npm test && npm run test:e2e
       - run: python3 -m pip install defusedxml PySide6-Essentials==6.8.3
       - run: python3 tests/test_engine.py
+      - run: node tests/drive-browser.cjs
       - run: pulseaudio --start --exit-idle-time=-1 && pactl load-module module-null-sink sink_name=recordtest && pactl set-default-sink recordtest
       - run: xvfb-run -a -s "-screen 0 2000x1200x24" node tests/record.cjs
   portable:
@@ -41,7 +42,7 @@ jobs:
       - run: bash scripts/package.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: portable-1.11.1
+          name: portable-1.12.0
           path: release/*
           compression-level: 0
           retention-days: 7
@@ -55,6 +56,6 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: portable-1.11.1
+          name: portable-1.12.0
           path: release
       - run: python tests/windows_ping.py

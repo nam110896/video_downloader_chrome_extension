@@ -758,6 +758,36 @@ class Tests(unittest.TestCase):
             self.assertTrue(all({'video','audio'}<=set(self.info(p)) for p in target.iterdir()))
             self.assertIn('Tệp gốc vẫn được giữ',w.label.text());w.close()
 
+    def test_join(self):
+        """The two files of one Google Drive video, sent by the extension."""
+        def read(m):
+            b=json.dumps(m).encode();return main.receive(io.BytesIO(struct.pack('<I',len(b))+b))
+        app=QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as folder:
+            d=Path(folder)
+            video=self.picture(d/'Bài 1.video1080p.mp4');audio=self.tone(d/'Bài 1.audio.m4a')
+            good=dict(action='join',video=str(video),audio=str(audio),title='Bài 1')
+            (d/'sub').mkdir();other=shutil.copy(audio,d/'sub'/'x.m4a');note=d/'a.txt';note.write_text('x')
+            for bad in (dict(video='v.mp4'),dict(video=str(d/'none.mp4')),dict(audio=str(other)),dict(audio=str(note)),dict(audio=str(video)),
+                        dict(video='//server/share/v.mp4'),dict(title=''),dict(title=3),dict(url='x')):
+                with self.assertRaises(ValueError,msg=bad):
+                    read({**good,**bad})
+            for text,done in (('Bài 1',True),('Hỏng',False)):
+                if not done:
+                    audio.write_bytes(b'broken')
+                pipe=io.BytesIO();w=main.Window(read(dict(good,title=text)),pipe);w.start_auto()
+                end=time.monotonic()+30
+                while w.task.isRunning() and time.monotonic()<end:
+                    app.processEvents();time.sleep(.02)
+                for _ in range(5):app.processEvents()
+                pipe.seek(0);events=[]
+                while b:=pipe.read(4):events.append(json.loads(pipe.read(struct.unpack('<I',b)[0])))
+                self.assertEqual(events[-1]['state'],'completed' if done else 'failed')
+                self.assertEqual((d/(text+'.mp4')).is_file(),done)
+                # The Companion never removes the files it was given.
+                self.assertTrue(video.is_file() and audio.is_file())
+            self.assertEqual({'video','audio'},set(self.info(d/'Bài 1.mp4')))
+
     def test_new_messages(self):
         def read(m):
             b=json.dumps(m).encode();return main.receive(io.BytesIO(struct.pack('<I',len(b))+b))
