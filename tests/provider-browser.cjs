@@ -34,8 +34,9 @@ execFileSync(
   ],
   { stdio: "ignore" },
 );
+// Open codecs, because Chromium builds without H.264 run this test too.
 execFileSync("ffmpeg", [
-  ..."-loglevel error -f lavfi -i testsrc2=s=1280x720:r=25:d=6 -f lavfi -i anullsrc=d=6 -c:v libx264 -preset ultrafast -b:v 6M -c:a aac -movflags +faststart".split(
+  ..."-loglevel error -f lavfi -i testsrc2=s=1280x720:r=10:d=6,noise=alls=40:allf=t -f lavfi -i anullsrc=d=6 -c:v libvpx-vp9 -deadline realtime -cpu-used 8 -b:v 6M -minrate 6M -maxrate 6M -c:a libopus -movflags +faststart".split(
     " ",
   ),
   dir + "/movie.mp4",
@@ -78,8 +79,8 @@ const server = https.createServer(
             ? 'document.querySelector("video").src="/movie.mp4";'
             : "") +
           (u.pathname === "/keys"
-            ? `(async()=>{const a=await navigator.requestMediaKeySystemAccess("org.w3.clearkey",[{initDataTypes:["cenc"],videoCapabilities:[{contentType:'video/mp4; codecs="avc1.42E01E"'}]}]);
-const v=document.querySelector("video");await v.setMediaKeys(await a.createMediaKeys());v.src=URL.createObjectURL(new MediaSource());document.title="ready"})()`
+            ? `(async()=>{const a=await navigator.requestMediaKeySystemAccess("org.w3.clearkey",[{initDataTypes:["cenc"],videoCapabilities:[{contentType:'video/webm; codecs="vp8"'}]}]);
+const v=document.querySelector("video");await v.setMediaKeys(await a.createMediaKeys());v.src=URL.createObjectURL(new MediaSource());document.title="ready"})().catch(e=>document.title=e.name+": "+e.message)`
             : "") +
           "</script>",
       );
@@ -170,6 +171,8 @@ const v=document.querySelector("video");await v.setMediaKeys(await a.createMedia
       const p = await ctx.newPage();
       await p.goto("https://" + host + ":" + port + page);
       await p.waitForTimeout(700);
+      for (const f of p.frames().filter((f) => f.url().endsWith("/keys")))
+        await f.waitForFunction(() => /^ready|:/.test(document.title));
       const tab = await sw.evaluate(
         async (u) => (await chrome.tabs.query({})).find((t) => t.url === u),
         p.url(),
