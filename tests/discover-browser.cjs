@@ -64,6 +64,10 @@ const pages = {
       '<h1>Phim HLS</h1><video muted></video><script>mse(document.querySelector("video"),"/film/master.m3u8")</script>',
       "Phim HLS",
     ),
+  "/own": () =>
+    page(
+      '<video muted></video><script>mse(document.querySelector("video"),"/film/videoplayback")</script>',
+    ),
   "/dash": () =>
     page(
       '<video muted></video><script>mse(document.querySelector("video"),"/film/a.mpd")</script>',
@@ -142,6 +146,8 @@ const server = https.createServer(
         "application/dash+xml",
         '<MPD><Period><AdaptationSet contentType="video"><SegmentTemplate initialization="i.mp4" media="$Number$.m4s" duration="1"/><Representation id="7" width="1280" height="720"/></AdaptationSet></Period></MPD>',
       );
+    if (u.pathname.endsWith("/videoplayback"))
+      return send("application/vnd.yt-ump", "x");
     if (u.pathname === "/movie.bin")
       return send("application/octet-stream", movie);
     if (u.pathname !== "/movie.webm")
@@ -529,8 +535,10 @@ const ok = (name) => done.push(name);
     await p.close();
     for (const host of ["www.youtube.com", "www.netflix.com"]) {
       p = await open("/hls", host);
-      await none(p, 1200);
-      // YouTube has no button on the page, but the popup offers the source.
+      // YouTube works as any other site: an icon on the page and the popup.
+      if (host === "www.youtube.com")
+        await p.locator(box).waitFor({ timeout: 8000 });
+      else await none(p, 1200);
       const list = await ctx.newPage();
       await list.goto(sw.url().replace("worker.js", "index.html#" + p.tab));
       await list.waitForFunction(() => document.querySelector("article"));
@@ -541,7 +549,21 @@ const ok = (name) => done.push(name);
       await list.close();
       await p.close();
     }
-    ok("protected players and official-only platforms get no button");
+    // A page that plays only the site's own format: the popup says why there is
+    // no source, instead of asking to wait and scan again.
+    p = await open("/own", "www.youtube.com");
+    await none(p, 800);
+    const empty = await ctx.newPage();
+    await empty.goto(sw.url().replace("worker.js", "index.html#" + p.tab));
+    await empty.getByText("Trang không đưa ra link tải").waitFor();
+    if (process.env.SHOTS) {
+      await empty.setViewportSize({ width: 420, height: 420 });
+      await empty.screenshot({ path: process.env.SHOTS + "/own.png" });
+    }
+    assert.equal(await empty.locator("article").count(), 0);
+    await empty.close();
+    await p.close();
+    ok("protected players, YouTube and the official-only service");
 
     // A video in a frame of another site.
     p = await open("/outer");

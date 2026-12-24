@@ -53,6 +53,7 @@ function note(id, reason, meta) {
         "audio",
         "unknown",
         "provider",
+        "ownFormat",
       ].includes(reason)
     )
       bump("filtered");
@@ -117,6 +118,7 @@ function reportResponse(d, reason) {
     "text/plain",
     "text/vtt",
     "application/json",
+    "application/vnd.yt-ump",
   ].includes(raw)
     ? raw
     : raw

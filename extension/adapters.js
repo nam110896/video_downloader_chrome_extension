@@ -190,16 +190,10 @@ const platforms = [
     title: "[data-e2e=video-desc],[data-e2e=browse-video-desc],h1",
   },
   {
-    // Its segments often answer with a redirect, so the page gets no button.
-    // The popup works as on any other site.
     name: "youtube",
     hosts: ["youtube.com", "youtube-nocookie.com"],
-    getDownloadCapability(item, video) {
-      return {
-        state: video?.keys ? "DRM_PROTECTED" : "UNSUPPORTED",
-        offer: false,
-      };
-    },
+    card: "ytd-watch-flexy,ytd-reel-video-renderer",
+    title: "h1,h2",
   },
   {
     name: "x",

@@ -168,7 +168,7 @@ function renderStatus(a, x) {
     add(
       box,
       "p",
-      "Đã lưu hai tệp hình và tiếng riêng. Mở Companion 1.14.0 rồi bấm Ghép tệp để có một tệp MP4.",
+      "Đã lưu hai tệp hình và tiếng riêng. Mở Companion 1.14.1 rồi bấm Ghép tệp để có một tệp MP4.",
     );
   if (j.mediaQuality?.declared)
     add(
@@ -489,6 +489,8 @@ async function analyzeSource(x) {
     throw e;
   }
 }
+const OWN_FORMAT =
+  "Video này đang phát bằng định dạng riêng của YouTube, không có tệp hay playlist để tải. Thử tải lại trang rồi bấm Quét lại, hoặc dùng nút Tải xuống của YouTube. Video do bạn đăng có thể tải trong YouTube Studio.";
 const soundOnly = (x) => mediaTag(x.url)?.part === "audio";
 function card(x, parent) {
   const a = add(parent, "article");
@@ -872,22 +874,31 @@ function render() {
     ? "● Đang theo dõi"
     : "○ Đã tạm dừng";
   $("count").textContent = videos.length ? videos.length + " nguồn video" : "";
+  const own = segments.some((s) => s.endsWith("|own"));
   if (!shown.length) {
     const empty = add(list, "div");
     empty.className = "empty";
-    add(empty, "strong", "Chưa thấy video");
+    add(
+      empty,
+      "strong",
+      own ? "Trang không đưa ra link tải" : "Chưa thấy video",
+    );
     add(
       empty,
       "p",
       $("enabled").checked
-        ? "Bấm phát video trên trang, chờ vài giây rồi bấm Quét lại."
+        ? own
+          ? OWN_FORMAT
+          : "Bấm phát video trên trang, chờ vài giây rồi bấm Quét lại."
         : "Bật Tự động phát hiện video trong Cài đặt để tiếp tục.",
     );
     if ($("enabled").checked)
       btn(empty, "Quét lại", () => $("refresh").onclick(), true);
   }
   const unknown = segments.some(
-    (s) => !items.some((x) => stream(x) && String(x.frame) === s.split("|")[0]),
+    (s) =>
+      !s.endsWith("|own") &&
+      !items.some((x) => stream(x) && String(x.frame) === s.split("|")[0]),
   );
   main.forEach((x) => card(x, list));
   if (rest.length) {

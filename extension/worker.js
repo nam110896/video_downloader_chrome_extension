@@ -235,7 +235,15 @@ function detect(d) {
       "application/webvtt": "vtt",
     }[mime] ||
     ext;
-  if (!type) return d.type === "media" ? "unknown" : "other";
+  if (!type) {
+    // YouTube's own container. It holds pieces of a session, not a file and
+    // not a playlist. Noted, so the popup can say why it has no source.
+    if (mime === "application/vnd.yt-ump") {
+      batchFor(id).segments.add([d.frameId, u.host, "own"].join("|"));
+      return "ownFormat";
+    }
+    return d.type === "media" ? "unknown" : "other";
+  }
   const url = fileAddress(d.url);
   // The length of one piece is not the size of the file.
   const size =

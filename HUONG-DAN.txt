@@ -1,4 +1,4 @@
-VIDEO STREAM DOWNLOADER 1.14.0 - CÀI ĐẶT
+VIDEO STREAM DOWNLOADER 1.14.1 - CÀI ĐẶT
 
 1. Giải nén toàn bộ tệp ZIP vào một thư mục cố định, ví dụ D:\VideoDownloader.
    Không chạy trực tiếp trong cửa sổ ZIP.
