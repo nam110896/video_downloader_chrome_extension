@@ -762,5 +762,70 @@ class Tests(unittest.TestCase):
             with self.assertRaises(Exception,msg=bad):
                 read(bad)
 
+    def test_setup(self):
+        """Fixed ID, one-button registration and removal."""
+        import base64,hashlib
+        manifest=json.loads((Path(__file__).resolve().parents[1]/'extension/manifest.json').read_text('utf8'))
+        digest=hashlib.sha256(base64.b64decode(manifest['key'])).hexdigest()[:32]
+        self.assertEqual(main.ORIGIN,'chrome-extension://'+''.join(chr(97+int(c,16)) for c in digest)+'/')
+        store={}
+        class Key:
+            def __init__(self,name):self.name=name
+            def __enter__(self):return self
+            def __exit__(self,*a):pass
+        def opened(root,name):
+            if name not in store:raise FileNotFoundError()
+            return Key(name)
+        def delete(root,name):
+            if store.pop(name,None) is None:raise FileNotFoundError()
+        fake=MagicMock(OpenKey=opened,CreateKey=lambda r,n:Key(n),DeleteKey=delete,
+            SetValueEx=lambda k,n,z,t,v:store.__setitem__(k.name,v),QueryValueEx=lambda k,n:(store[k.name],1))
+        app=QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as folder, patch.dict(sys.modules,winreg=fake):
+            d=Path(folder)
+            with patch.object(main,'ROOT',d),patch.object(main,'CONFIG',d/'host.json'),patch.object(main,'tool'):
+                w=main.Home()
+                self.assertIn('Chưa kết nối',w.state.text())
+                with patch.object(main.QMessageBox,'warning') as warn:
+                    w.main.click()
+                self.assertIn('Companion.exe',warn.call_args[0][2]);self.assertEqual(store,{})
+                (d/'Companion.exe').touch()
+                w.main.click()
+                self.assertIn('Đã kết nối',w.state.text())
+                self.assertEqual(json.loads((d/'host.json').read_text('utf8'))['allowed_origins'],[main.ORIGIN])
+                w.folder.click();self.assertEqual(app.clipboard().text(),str(d.parent/'extension'))
+                # A moved folder counts as not connected.
+                with patch.object(main,'CONFIG',d/'moved.json'):self.assertFalse(main.connected())
+                w.remove.click()
+                self.assertFalse(main.connected() or (d/'host.json').exists());w.close()
+
+    def test_popup_controls(self):
+        """Pause, resume and cancel arrive through the pipe that Chrome keeps open."""
+        app=QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as folder:
+            d=Path(folder);out=d/'out';out.mkdir();name=self.make_hls(d,seconds=20)
+            self.media_server(d,lambda h,n:time.sleep(.15) if n.endswith('.ts') else None)
+            r,w=os.pipe();src=os.fdopen(r,'rb',buffering=0)
+            def send(m):
+                b=json.dumps(m).encode();os.write(w,struct.pack('<I',len(b))+b)
+            def until(test):
+                end=time.monotonic()+15
+                while not test():
+                    self.assertLess(time.monotonic(),end);app.processEvents();time.sleep(.01)
+            pipe=io.BytesIO()
+            with patch.object(main,'auto_destination',side_effect=lambda title,*a:out/(title+'.mp4')):
+                win=main.Window(dict(self.job(name),title='Phim',threads='4'),pipe)
+                thread=threading.Thread(target=main.listen,args=(src,win),daemon=True);thread.start()
+                win.start_auto()
+                until(win.hold.isEnabled)
+                send(dict(action='pause'));until(win.task.paused.is_set)
+                send(dict(action='pause',extra=1));send(dict(action='erase'));send(dict(action='resume'))
+                until(lambda:not win.task.paused.is_set())
+                send(dict(action='cancel'));until(lambda:not win.task.isRunning())
+                for _ in range(5):app.processEvents()
+            os.close(w);thread.join(5);self.assertFalse(thread.is_alive());src.close()
+            self.assertIn(b'"state": "cancelled"',pipe.getvalue())
+            self.assertEqual(list(out.glob('*.mp4')),[])
+
 if __name__=='__main__':
     unittest.main()
