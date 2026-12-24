@@ -9,6 +9,10 @@ from defusedxml import ElementTree as ET
 class Problem(Exception):
     pass
 
+class ProtectionMarker(Problem):
+    """A conservative byte-pattern guard, not a confirmed DRM diagnosis."""
+    pass
+
 def require(ok, msg='Định dạng chưa hỗ trợ'):
     if not ok:
         raise Problem(msg)
@@ -29,10 +33,10 @@ def target(url):
 _diagnostics=ContextVar('diagnostics',default=None)
 _stage=ContextVar('stage',default='playlist')
 
-def diagnostic(stage=None,status=0,code='unknown'):
+def diagnostic(stage=None,status=0,code='unknown',**evidence):
     callback=_diagnostics.get()
     if callback:
-        callback(dict(stage=stage or _stage.get(),status=status,code=code))
+        callback(dict(stage=stage or _stage.get(),status=status,code=code,**evidence))
 
 def get(url,limit=4*1024**2):
     for attempt in range(3):
@@ -85,24 +89,48 @@ def media(url,lines):
     require(0<len(files)<=30000)
     return files
 
-def hls(url,q):
+def number(value):
+    try:
+        n=int(value or 0)
+        return n if 0<n<=2**53 else 0
+    except (ValueError,TypeError):
+        return 0
+
+def hls_quality(line):
+    dim=re.fullmatch(r'(\d+)x(\d+)',attr(line,'RESOLUTION') or '')
+    return dict(width=number(dim[1]) if dim else 0,height=number(dim[2]) if dim else 0,
+                bandwidth=number(attr(line,'AVERAGE-BANDWIDTH') or attr(line,'BANDWIDTH')))
+
+def rank(q):
+    return q['height'],q['bandwidth']
+
+def hls(url,q,quality=lambda _:None):
     lines=playlist(url)
     variants=[i for i,l in enumerate(lines) if l.startswith('#EXT-X-STREAM-INF:')]
     if not variants:
+        require(q in ('0','auto'),'Không xác định được chất lượng')
+        quality(dict(phase='advertised',width=0,height=0,audioMode='unknown'))
         return [media(url,lines)]
-    idx=variants[int(q)]
+    if q=='auto':
+        idx=max(variants,key=lambda i:rank(hls_quality(lines[i])))
+    else:
+        require(q.isdigit() and int(q)<len(variants),'Không xác định được chất lượng')
+        idx=variants[int(q)]
+    require(idx+1<len(lines) and not lines[idx+1].startswith('#'),'Playlist thiếu URL video')
     video=urljoin(url,lines[idx+1])
     streams=[media(video,playlist(video))]
     group=attr(lines[idx],'AUDIO')
     choices=[l for l in lines if l.startswith('#EXT-X-MEDIA:') and attr(l,'TYPE')=='AUDIO' and group and attr(l,'GROUP-ID')==group]
+    if group:require(choices,'Không tìm thấy nhóm âm thanh được khai báo')
     if choices:
-        track=max(choices,key=lambda l:attr(l,'DEFAULT')=='YES')
+        track=max(choices,key=lambda l:(attr(l,'DEFAULT')=='YES',attr(l,'AUTOSELECT')=='YES'))
         if attr(track,'URI'):
             audio=urljoin(url,attr(track,'URI'))
             streams.append(media(audio,playlist(audio)))
+    quality(dict(phase='advertised',audioMode='separate' if len(streams)>1 else 'unknown',**hls_quality(lines[idx])))
     return streams
 
-def dash(url,q):
+def dash(url,q,quality=lambda _:None):
     root=ET.fromstring(get(url))
     for e in root.iter():
         e.tag=e.tag.split('}')[-1]
@@ -110,16 +138,29 @@ def dash(url,q):
     require(root.tag=='MPD' and root.get('type','static')=='static' and len(root.findall('Period'))==1,'Cần DASH tĩnh, một Period')
     period=root.find('Period')
     videos=[]; audios=[]
+    def inherited(a,r,k):return r.get(k) or a.get(k) or ''
+    def dimensions(a,r):return dict(width=number(inherited(a,r,'width')),height=number(inherited(a,r,'height')),bandwidth=number(inherited(a,r,'bandwidth')))
+    def supported(a,r):
+        keys=set()
+        for node in (root,period,a,r):
+            t=node.find('SegmentTemplate')
+            if t is not None:keys.update(t.attrib)
+        return {'media','initialization'}<=keys
     for a in period.findall('AdaptationSet'):
         for r in a.findall('Representation'):
-            kind=r.get('contentType') or a.get('contentType') or r.get('mimeType',a.get('mimeType','')).split('/')[0]
+            kind=inherited(a,r,'contentType') or inherited(a,r,'mimeType').split('/')[0]
             if kind=='audio':
                 audios.append((a,r))
-            elif (kind=='video' or r.get('height')) and r.get('id','')==q:
+            elif (kind=='video' or inherited(a,r,'height')) and (q=='auto' or r.get('id','')==q) and supported(a,r):
                 videos.append((a,r))
+    if q=='auto' and videos:
+        videos=[max(videos,key=lambda pair:rank(dimensions(*pair)))]
     require(len(videos)==1,'Không xác định được chất lượng')
+    valid_audio=[(a,r) for a,r in audios if supported(a,r)]
+    require(not audios or valid_audio,'Không hỗ trợ track âm thanh DASH')
+    quality(dict(phase='advertised',audioMode='separate' if valid_audio else 'unknown',**dimensions(*videos[0])))
     streams=[]
-    for a,r in videos+audios[:1]:
+    for a,r in videos+valid_audio[:1]:
         base=url
         template={}; timeline=None
         for node in [root,period,a,r]:
@@ -182,11 +223,11 @@ def run(args,cancel):
         require(p.returncode==0,'Không thể ghép hoặc đọc MP4. Kiểm tra codec và dung lượng.')
         return out
 
-def save(job,dest,report,cancel,observe=None):
+def save(job,dest,report,cancel,observe=None,quality=lambda _:None):
     token=_diagnostics.set(observe)
     st=_stage.set('playlist')
     try:
-        return _save(job,dest,report,cancel)
+        return _save(job,dest,report,cancel,quality)
     except Exception as exc:
         # Map known internal errors to fixed codes. Never send exception strings.
         msg=str(exc)
@@ -194,6 +235,8 @@ def save(job,dest,report,cancel,observe=None):
             pass # exact HTTP status was already emitted
         elif msg=='Đã hủy':
             diagnostic(code='cancelled')
+        elif isinstance(exc,ProtectionMarker):
+            pass # already reported as a suspected marker with bounded evidence
         elif any(k in msg for k in ('mã hóa','bảo vệ')):
             diagnostic('format',code='protected')
         elif 'dung lượng' in msg:
@@ -209,10 +252,10 @@ def save(job,dest,report,cancel,observe=None):
         _stage.reset(st)
         _diagnostics.reset(token)
 
-def _save(job,dest,report,cancel):
+def _save(job,dest,report,cancel,quality):
     ff,probe=tool('ffmpeg'),tool('ffprobe')
     require(not dest.exists() and dest.suffix.lower()=='.mp4','Chọn tên MP4 mới')
-    streams={'hls':hls,'dash':dash}[job['type']](job['url'],job['quality'])
+    streams={'hls':hls,'dash':dash}[job['type']](job['url'],job['quality'],quality)
     diagnostic('format',code='ok')
     _stage.set('segment')
     total=sum(map(len,streams));done=size=0
@@ -226,7 +269,10 @@ def _save(job,dest,report,cancel):
                 for url in stream:
                     require(not cancel(),'Đã hủy')
                     b=get(url,64*1024**2)
-                    require(not any(k in b[:1048576] for k in (b'pssh',b'encv',b'enca')),'Có dấu hiệu bảo vệ nội dung')
+                    markers=[k.decode('ascii') for k in (b'pssh',b'encv',b'enca') if k in b[:1048576]]
+                    if markers:
+                        diagnostic(code='protection_marker',markers=markers,part=done+1,totalParts=total,stream=i+1)
+                        raise ProtectionMarker(f'Nghi ngờ dấu hiệu bảo vệ ở phần {done+1}/{total} (chưa xác nhận DRM). Xuất báo cáo TXT để kiểm tra.')
                     size+=len(b)
                     require(shutil.disk_usage(temp).free>size+len(b)+32*1024**2,'Thiếu dung lượng')
                     f.write(b);done+=1
@@ -238,7 +284,7 @@ def _save(job,dest,report,cancel):
         report(96,'Đang ghép MP4')
         out=temp/'result.mp4'
         run(args+['-map','0:v:0','-map','1:a:0' if len(streams)>1 else '0:a:0?','-c','copy','-movflags','+faststart',str(out)],cancel)
-        info=json.loads(run([probe,'-v','error','-show_entries','stream=codec_type,codec_name:format=duration','-of','json',str(out)],cancel))
+        info=json.loads(run([probe,'-v','error','-show_entries','stream=codec_type,codec_name,width,height:format=duration','-of','json',str(out)],cancel))
         kinds={s['codec_type'] for s in info['streams'] if s.get('codec_name')}
         require('video' in kinds and (len(streams)==1 or 'audio' in kinds) and float(info['format']['duration'])>0,'MP4 không hợp lệ')
         require(not cancel(),'Đã hủy')
@@ -246,6 +292,8 @@ def _save(job,dest,report,cancel):
             out.rename(dest)
         else:
             os.link(out,dest)
+        video=next(s for s in info['streams'] if s.get('codec_type')=='video')
+        quality(dict(phase='verified',width=number(video.get('width')),height=number(video.get('height')),audio='audio' in kinds,audioMode='separate' if len(streams)>1 else 'single'))
         diagnostic('verify',code='ok')
         report(100,'Hoàn tất')
 

@@ -24,7 +24,7 @@ const { chromium } = require("playwright"),
     /u.hostname.endsWith\("\.local"\) \|\|[\s\S]*?test\(u.hostname\)/,
     'u.hostname.endsWith(".local")',
   );
-  patch("downloads.js", /saveAs:\s*!m\.batch/, "saveAs:false");
+  patch("downloads.js", /saveAs:\s*isSub\(x\) && !m\.batch/, "saveAs:false");
   const mp4 = require("child_process").execFileSync("ffmpeg", [
     "-loglevel",
     "error",
@@ -248,7 +248,9 @@ const { chromium } = require("playwright"),
       const card = ui.locator("article").filter({ hasText: label });
       await card.getByText("Phân tích", { exact: true }).click();
       await card.locator("select").waitFor({ timeout: 4000 });
-      assert((await card.locator("select option").textContent()).includes(q));
+      assert(
+        (await card.locator("select option").first().textContent()).includes(q),
+      );
     }
     const card = (text) => ui.locator("article").filter({ hasText: text });
     const status = async (name, state) => {

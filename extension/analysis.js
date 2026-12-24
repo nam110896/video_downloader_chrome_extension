@@ -1,3 +1,12 @@
+function bestVariant(variants = []) {
+  return variants
+    .filter((v) => !v.disabled)
+    .sort(
+      (a, b) =>
+        (Number(b.height) || 0) - (Number(a.height) || 0) ||
+        (Number(b.bandwidth) || 0) - (Number(a.bandwidth) || 0),
+    )[0];
+}
 function parseMedia(type, text) {
   const variants = [],
     tracks = [],
@@ -13,13 +22,18 @@ function parseMedia(type, text) {
       const attr = (k) =>
         line.match(new RegExp("(?:[:,])" + k + '="?(.*?)"?(?:,|$)'))?.[1];
       if (line.startsWith("#EXT-X-STREAM-INF:")) {
-        const h = attr("RESOLUTION")?.split("x")[1];
+        const [w, h] = (attr("RESOLUTION") || "").split("x").map(Number);
+        const bandwidth =
+          Number(attr("AVERAGE-BANDWIDTH") || attr("BANDWIDTH")) || 0;
         variants.push({
           id: String(variants.length),
+          width: w || 0,
+          height: h || 0,
+          bandwidth,
           label:
             (h ? h + "p" : "Video") +
             " · " +
-            Math.round((+attr("BANDWIDTH") || 0) / 1000) +
+            Math.round(bandwidth / 1000) +
             " kb/s",
         });
       }
@@ -87,6 +101,9 @@ function parseMedia(type, text) {
         }
         variants.push({
           id: r.getAttribute("id") || "",
+          width: Number(get("width")) || 0,
+          height: Number(get("height")) || 0,
+          bandwidth: Number(get("bandwidth")) || 0,
           label,
           disabled: !(init && media),
         });

@@ -2,6 +2,10 @@ const fs = require("fs"),
   vm = require("vm"),
   assert = require("assert/strict");
 process.chdir(__dirname + "/../extension");
+let nativeMessages = [],
+  nativeHandler,
+  nativeDisconnect,
+  directOptions;
 let data = {},
   handler,
   listener,
@@ -41,6 +45,29 @@ const chrome = {
     },
     id: "local",
     getURL: (n) => n,
+    connectNative() {
+      return {
+        onMessage: {
+          addListener(f) {
+            nativeHandler = f;
+          },
+        },
+        onDisconnect: {
+          addListener(f) {
+            nativeDisconnect = f;
+          },
+        },
+        postMessage(m) {
+          nativeMessages.push(m);
+          queueMicrotask(() =>
+            nativeHandler({ ok: true, progress: true, oneClick: true }),
+          );
+        },
+        disconnect() {
+          nativeDisconnect?.();
+        },
+      };
+    },
   },
   permissions: { contains: async () => true },
   tabs: {
@@ -60,7 +87,8 @@ const chrome = {
     async search(q) {
       return q.id ? [download] : [];
     },
-    async download() {
+    async download(options) {
+      directOptions = options;
       download = { id: 23, state: "in_progress" };
       return 23;
     },
@@ -138,19 +166,58 @@ function boot() {
   send("more.webm");
   await vm.runInContext("flushAll()", ctx);
   assert.equal(data.tab5.items.length, 5);
-  const msg = (action, id) =>
+  const msg = (action, id, options = {}) =>
     new Promise((res) =>
-      listener({ action, id, tab: 5 }, { url: "index.html", id: "local" }, res),
+      listener(
+        { action, id, tab: 5, ...options },
+        { url: "index.html", id: "local" },
+        res,
+      ),
     );
   send("low.m3u8");
   for (let i = 0; i < 1000; i++) send(i + ".ts");
   await vm.runInContext("flushAll()", ctx);
   assert.equal(data.tab5.segments.length, 1);
   const master = data.tab5.items.find((x) => x.type === "hls");
+  const movie = "Đấu Phá Thương Khung Phần 5-6 Tập 219 Thuyết Minh";
+  assert(
+    (await msg("download", master.id, { quality: "auto", title: movie })).ok,
+  );
+  assert.equal(nativeMessages.at(-1).quality, "auto");
+  assert.equal(nativeMessages.at(-1).title, movie);
+  assert(
+    !(await msg("download", master.id, { quality: "auto", title: movie })).ok,
+  );
+  nativeHandler({
+    mediaQuality: { phase: "advertised", width: 1920, height: 1080 },
+  });
+  nativeHandler({ state: "downloading", progress: 50 });
+  nativeHandler({
+    mediaQuality: { phase: "verified", width: 1920, height: 1080 },
+  });
+  nativeHandler({ state: "completed", progress: 100 });
+  nativeDisconnect();
+  await vm.runInContext("queue", ctx);
+  assert.equal(data["job:" + master.id].mediaQuality.height, 1080);
+  assert.equal(data["job:" + master.id].state, "completed");
   assert((await msg("analyze", master.id)).ok);
+  const tracks = vm.runInContext(
+    `parseMedia("hls","#EXTM3U\\n#EXT-X-STREAM-INF:BANDWIDTH=1800000,RESOLUTION=1280x720\\nlow.m3u8\\n#EXT-X-STREAM-INF:BANDWIDTH=1700000,RESOLUTION=1920x1080\\nhigh.m3u8")`,
+    ctx,
+  );
+  assert.equal(tracks.variants[1].height, 1080);
+  assert.equal(
+    vm.runInContext(
+      "bestVariant([{id:'0',height:720,bandwidth:200},{id:'1',height:1080,bandwidth:100},{id:'2',height:2160,disabled:true}]).id",
+      ctx,
+    ),
+    "1",
+  );
   assert.equal(data.tab5.items.at(-1).group, master.id);
   const id = data.tab5.items[0].id;
-  assert((await msg("download", id)).ok);
+  assert((await msg("download", id, { title: movie })).ok);
+  assert.equal(directOptions.filename, movie + ".mp4");
+  assert.equal(directOptions.saveAs, false);
   assert.equal(data["job:" + id].state, "downloading");
   ctx = boot();
   assert(!(await msg("download", id)).ok);

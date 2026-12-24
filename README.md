@@ -1,29 +1,40 @@
-# Video Stream Downloader 1.5.0
+# Video Stream Downloader 1.6.0
 
 Tiện ích Chrome Manifest V3 có giao diện tiếng Việt, giúp tìm video và phụ đề rời trong tab đang phát mà không cần mở F12. Bạn chọn nguồn và bấm tải. Ứng dụng Windows đi kèm có thể ghép các luồng HLS/DASH được hỗ trợ thành MP4.
 
-## Live Stream Diagnostics (1.5.0)
+## Live Stream Diagnostics (1.6.0)
 
 - Mở tab video bạn có quyền xem và lưu, bấm Play. Tiện ích tự ghi nhận phản hồi playlist và dấu hiệu segment từ lúc được bật, kể cả khi đóng popup.
 - Mở Video Stream Downloader → **Chẩn đoán**. Dashboard tự cập nhật mỗi 2 giây khi mở. Nếu muốn kiểm tra mạng tổng quát, chọn **Đo chi tiết và tải lại**.
 - Nếu chức năng tải lỗi, để nguyên tab và bấm **Xuất TXT** ngay từ popup (hoặc Chẩn đoán → Export Diagnostic Report). File TXT tải xuống qua Chrome, có hướng dẫn cho AI phân biệt lỗi mạng, xác thực, định dạng và ghép.
 - File chứa mã playlist P1/P2, lần xuất hiện, thời gian UTC, exp JWT nếu đọc được, lượt chuyển trang, thay đổi URL, mã HTTP và giai đoạn ứng dụng. Không ghi URL, hostname, cookie, JWT đầy đủ, Referer, tiêu đề trang hay nội dung phản hồi. Giá trị exp chỉ được giải mã từ claim, chưa xác thực chữ ký. URL thay đổi không chứng minh token thay đổi hoặc chỉ dùng một lần.
-- Thống kê là số sự kiện quan sát được (có thể gồm request lặp, audio hoặc quảng cáo). Không quan sát được mọi request cache/DRM/segment không nhận diện được. Không tạo request bổ sung để chẩn đoán. Bản Companion cũ không gửi mã HTTP chi tiết; hãy cập nhật Companion từ bản Full 1.5.0.
+- Thống kê là số sự kiện quan sát được (có thể gồm request lặp, audio hoặc quảng cáo). Không quan sát được mọi request cache/DRM/segment không nhận diện được. Không tạo request bổ sung để chẩn đoán. Bản Companion cũ không gửi mã HTTP chi tiết; hãy cập nhật Companion từ bản Full 1.6.0.
 - Dữ liệu phiên giữ tối đa 12 tab, 80 playlist và 120 sự kiện gần nhất mỗi tab, hết hạn sau 60 phút không hoạt động; đóng tab, bấm Dừng và xóa báo cáo hoặc đóng trình duyệt sẽ xóa dữ liệu. Tự theo dõi tiếp khi có sự kiện media mới. Có thể mất vài sự kiện gần nhất nếu worker bị ngắt trước khi ghi. Không xuất hash hoặc salt dùng nội bộ để đối chiếu URL.
 - Không thay đổi cơ chế xác thực, không lấy token từ API, không tự gửi lại URL và không giải mã nội dung được bảo vệ.
 
+Nếu Companion dừng vì một chuỗi byte đáng ngờ trong segment, báo cáo TXT có sự kiện `protection_marker_unverified`, chỉ số phần đang xử lý, tổng số phần và dấu hiệu thuộc danh sách cố định. Đây là tín hiệu bảo thủ, không phải bằng chứng xác nhận DRM. Ứng dụng tiếp tục dừng an toàn như trước, không xuất dữ liệu media từ segment và không ghi URL, token hay cookie vào báo cáo.
+
+## Tải MP4 một lần bấm (1.6.0)
+
+- Mở nội dung có quyền tải, bấm **Tải MP4** ngay khi nguồn HLS/DASH xuất hiện. Companion tự chọn chất lượng cao nhất trong playlist hiện tại, ưu tiên chiều cao khung hình rồi bitrate. Không bắt buộc bấm Phân tích trước. Bấm Phân tích nếu muốn xem các lựa chọn và chọn 720p/1080p thủ công.
+- Bản Full tự lưu MP4 vào thư mục Downloads của Windows (kể cả khi thư mục đã được chuyển vị trí), dùng tiêu đề tab phim và tập làm tên tệp, giữ Unicode tiếng Việt. Ký tự không hợp lệ được thay thế, tên quá dài được rút gọn và tệp trùng tên có hậu tố (1), (2)... Không ghi đè.
+- Nếu master HLS khai báo audio riêng bằng nhóm AUDIO, hoặc DASH có Representation âm thanh riêng được hỗ trợ, Companion chọn đúng track và ghép hình + tiếng thành một MP4. FFprobe xác nhận track trước khi báo đã ghép. Nếu chỉ có playlist video đơn lẻ không có quan hệ audio, không ghép ngẫu nhiên với URL khác; báo rõ nếu tệp chỉ có hình.
+- Chất lượng hiển thị từ khai báo playlist và kích thước thật sau FFprobe. Playlist một chất lượng có thể không công bố độ phân giải, khi đó hiển thị chưa rõ đến khi xác minh tệp. Tiện ích không nâng độ phân giải. Không tự hạ chất lượng nếu nguồn cao nhất bị máy chủ từ chối.
+- Cửa sổ Companion thu nhỏ khi tải, tự đóng sau khi hoàn tất hoặc thất bại; hủy qua cửa sổ Companion từ taskbar. Chỉ một tác vụ Companion cùng lúc. Cập nhật cả extension và Companion từ bản Full.
+- Với video MP4 trực tiếp, Chrome lưu vào thư mục tải mặc định. Tắt “Hỏi vị trí lưu từng tệp trước khi tải xuống” trong Chrome Settings → Downloads nếu trình duyệt vẫn hỏi. Không thay đổi quyền hoặc cơ chế xác thực nguồn.
+
 ## Chọn bản tải
 
-Chọn một gói 1.5.0. Nếu đang dùng 1.0 hoặc 1.1, đóng Companion, sao lưu thư mục cũ, thay thư mục `extension` tại đường dẫn cũ rồi nhấn **Tải lại** ở `chrome://extensions/`. Nếu đổi đường dẫn hoặc ID, hãy đăng ký lại Companion.
+Chọn một gói 1.6.0. Nếu đang dùng 1.0 hoặc 1.1, đóng Companion, sao lưu thư mục cũ, thay thư mục `extension` tại đường dẫn cũ rồi nhấn **Tải lại** ở `chrome://extensions/`. Nếu đổi đường dẫn hoặc ID, hãy đăng ký lại Companion.
 
 | Gói | Khi nào nên dùng |
 | --- | --- |
-| `VideoStreamDownloader-1.5.0-Chrome.zip` | Tải video trực tiếp, lưu VTT/SRT, xem chất lượng HLS/DASH trên Chrome. |
-| `VideoStreamDownloader-1.5.0-Full-Win64.zip` | Windows 10/11 x64. Có cả tiện ích và Companion để tải và ghép luồng HLS/DASH thành MP4. |
+| `VideoStreamDownloader-1.6.0-Chrome.zip` | Tải video trực tiếp, lưu VTT/SRT, xem chất lượng HLS/DASH trên Chrome. |
+| `VideoStreamDownloader-1.6.0-Full-Win64.zip` | Windows 10/11 x64. Có cả tiện ích và Companion để tải và ghép luồng HLS/DASH thành MP4. |
 
 Các liên kết **Source code** do GitHub tạo chỉ chứa mã nguồn. Nếu clone repo, bạn có thể nạp ngay thư mục `extension`. Phần Windows cần bản Full hoặc tự đóng gói theo hướng dẫn cuối trang.
 
-> Chỉ dùng với nội dung bạn được phép lưu. Phiên bản 1.5.0 chưa ký số và chưa kiểm thử toàn bộ trên Windows thật. Không hỗ trợ DRM hoặc truyền hình trực tiếp.
+> Chỉ dùng với nội dung bạn được phép lưu. Phiên bản 1.6.0 chưa ký số và chưa kiểm thử toàn bộ trên Windows thật. Không hỗ trợ DRM hoặc truyền hình trực tiếp.
 
 ## VIDEO RECORDER
 
@@ -43,9 +54,9 @@ Quyền tabCapture thu tab bạn đã chọn. offscreen giữ luồng ghi và t�
 2. Mở chrome://extensions/ trong Google Chrome và bật Developer mode (Chế độ dành cho nhà phát triển).
 3. Bấm Load unpacked (Tải tiện ích đã giải nén). Chọn thư mục **extension** chứa manifest.json. Ghim tiện ích vào thanh công cụ.
 4. Mở lại trang có video bạn được phép lưu, tải lại trang, phát phim rồi bật phụ đề. Bấm tiện ích. Nút Quét lại cập nhật trạng thái tải và đọc các nguồn đã ghi nhận từ lúc tiện ích hoạt động. Nếu chưa có nguồn, thử đóng popup, phát thêm vài giây rồi mở lại.
-5. Với MP4, MOV, WebM hoặc M4V, bấm Tải và chọn nơi lưu. Chrome tiếp tục tải nếu bạn đóng popup. Xem lịch sử hoặc hủy ở chrome://downloads/. Với VTT, bạn có thể giữ nguyên hoặc chọn Lưu SRT.
+5. Với MP4, MOV, WebM hoặc M4V, bấm Tải để lưu vào thư mục tải mặc định của Chrome. Chrome tiếp tục tải nếu bạn đóng popup. Xem lịch sử hoặc hủy ở chrome://downloads/. Với VTT, bạn có thể giữ nguyên hoặc chọn Lưu SRT.
 6. Để tải HLS/DASH, dùng gói Full. Sao chép ID 32 chữ cái của tiện ích tại chrome://extensions/. Nhấp đúp **Windows/Companion.exe**, chọn **Đăng ký hoặc gỡ Companion**, dán ID và bấm OK. Không cần cài Python, FFmpeg hay dùng dòng lệnh. Tệp EXE chưa ký số. Nếu Windows chặn, hãy kiểm tra nguồn và chữ ký theo chính sách máy, không tắt bảo vệ.
-7. Trong tiện ích, mở Cài đặt → Kiểm tra Companion. Chọn Phân tích trên nguồn HLS/DASH, chọn chất lượng rồi bấm Tải MP4 qua Companion. Chọn tên MP4 mới trong cửa sổ Windows. Giữ Chrome và Companion mở đến khi hoàn tất. Có thể đóng popup. Hãy đóng cửa sổ Companion khi muốn chuyển sang tác vụ khác.
+7. Trong tiện ích, mở Cài đặt → Kiểm tra Companion. Bấm Tải MP4 trên nguồn HLS/DASH để tự lưu vào Downloads với chất lượng cao nhất. Có thể bấm Phân tích để chọn chất lượng thủ công. Giữ Chrome chạy đến khi hoàn tất. Có thể đóng popup.
 8. Di chuyển thư mục hoặc đổi ID thì đăng ký lại. Để gỡ, mở Companion.exe, chọn Đăng ký hoặc gỡ Companion, nhập REMOVE, gỡ tiện ích trong Chrome rồi xóa thư mục. Đăng ký chỉ dùng tài khoản Windows hiện tại (HKCU Software/Google/Chrome/NativeMessagingHosts/com.vsd.downloader). Lịch sử Companion lưu tối đa 20 tên tệp và kết quả trong HKCU Software/VSD/Downloads.
 
 ## Kiểm tra DU, DU #2 và HDX(ADS) song song
@@ -58,7 +69,7 @@ Quyền tabCapture thu tab bạn đã chọn. offscreen giữ luồng ghi và t�
 
 ## Kiểm tra khi video phát nhưng danh sách trống
 
-1. Trong Chrome, bấm biểu tượng mảnh ghép → dấu ba chấm bên cạnh Video Stream Downloader → Quản lý tiện ích. Đảm bảo đang bật đúng bản 1.5.0. Kiểm tra Quyền truy cập trang web. Quyền bị giới hạn có thể bỏ sót iframe và CDN. Chỉ cấp quyền cho các trang bạn tin tưởng.
+1. Trong Chrome, bấm biểu tượng mảnh ghép → dấu ba chấm bên cạnh Video Stream Downloader → Quản lý tiện ích. Đảm bảo đang bật đúng bản 1.6.0. Kiểm tra Quyền truy cập trang web. Quyền bị giới hạn có thể bỏ sót iframe và CDN. Chỉ cấp quyền cho các trang bạn tin tưởng.
 2. Quay lại tab phim. Mở tiện ích, kiểm tra trạng thái Đang theo dõi rồi bấm **Chẩn đoán** ở chân cửa sổ.
 3. Bấm **Đo và tải lại**. Thao tác này làm mới tab bỏ qua bộ nhớ đệm của trình duyệt và có thể làm mất vị trí phát. Nếu trang yêu cầu xác minh, làm theo hướng dẫn của trang. Bấm phát, chờ 15–30 giây và bật phụ đề nếu có. Mở lại tiện ích và chọn **Quét lại**.
 4. Mở lại tiện ích trên chính tab đó → **Chẩn đoán** → **Cập nhật**. Bấm **Sao chép báo cáo** để lấy JSON. Bấm **Trở lại** để phân tích nguồn, hoặc **Dừng và xóa báo cáo** để xóa số liệu. Không cần F12.
@@ -96,7 +107,7 @@ Bảng đo một tab trong tối đa 10 phút kể cả lúc popup đóng. Dữ 
 - Ưu tiên chọn master HLS để nhận diện âm thanh riêng. HLS hữu hạn TS hoặc fMP4 thông thường, không hỗ trợ live, byte range, discontinuity, key, LL-HLS. DASH tĩnh một Period, SegmentTemplate có initialization và duration hoặc SegmentTimeline hữu hạn, cần ID video phân biệt. Chọn audio mặc định HLS hoặc audio đầu tiên DASH. Không chuyển mã, codec phải phù hợp MP4. Tối đa 4 MiB cho danh sách, 64 MiB mỗi đoạn và khoảng 30.000 đoạn mỗi track. Nên để trống hơn gấp đôi dung lượng dự kiến. Không ghi đè MP4 đã có.
 - HLS/DASH hiển thị thông tin track. Chỉ lưu phụ đề rời VTT/SRT được phát hiện thành URL riêng. Không ghép phụ đề phân đoạn, không OCR, không kết luận hard-sub. Nhãn tiếng Việt dựa vào URL hoặc Content-Language. SRT giữ lời và thời gian, bỏ thiết lập vị trí WebVTT.
 - DRM được nhận diện theo dấu hiệu trong manifest và phần đầu dữ liệu. Không phải bộ nhận diện DRM toàn diện. Không dùng cho nội dung được bảo vệ. Không bảo đảm phát hiện nguồn blob, bộ nhớ đệm thiếu IP, đoạn MP4 tên bất thường hoặc luồng cần cookie, referrer, URL chuyển hướng hay địa chỉ ký đã hết hạn. Tránh chọn đoạn ngắn hoặc quảng cáo. Không có bảo đảm tương thích website cụ thể.
-- Giữ hộp thoại lưu mở đến khi xác nhận tên tệp. Nút hủy Companion có thể phải chờ yêu cầu mạng đang chạy kết thúc.
+- Chuyển WebM sang MP4 thủ công vẫn dùng hộp thoại chọn tệp. Nút hủy Companion có thể phải chờ yêu cầu mạng đang chạy kết thúc.
 
 ## Kiểm thử và mã nguồn
 

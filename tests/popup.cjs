@@ -44,7 +44,10 @@ const { chromium } = require("playwright"),
               items[1].analysis = {
                 kind: "Master HLS",
                 tracks: [],
-                variants: [{ id: "0", label: "720p" }],
+                variants: [
+                  { id: "0", label: "720p", height: 720 },
+                  { id: "1", label: "1080p", height: 1080 },
+                ],
               };
             if (m.action === "clear") items.length = 0;
             return { ok: true };
@@ -58,9 +61,19 @@ const { chromium } = require("playwright"),
       });
     });
     await page.goto("https://media.example.org/index.html");
+    const streamCard = page.locator("article").filter({ hasText: "HLS" });
+    assert.equal(
+      await streamCard.getByText("Tải MP4", { exact: true }).count(),
+      1,
+    );
+    await streamCard.getByText("Tải MP4", { exact: true }).click();
     await page.getByText("Phân tích", { exact: true }).click();
     await page.waitForSelector("article option", { state: "attached" });
-    assert.match(await page.locator("article option").innerText(), /720p/);
+    assert.match(
+      await page.locator("article option").first().innerText(),
+      /1080p/,
+    );
+    assert.equal(await streamCard.locator("select").inputValue(), "auto");
     assert.equal(await page.locator("img").count(), 0);
     for (const width of [380, 420, 440]) {
       await page.setViewportSize({ width, height: 600 });

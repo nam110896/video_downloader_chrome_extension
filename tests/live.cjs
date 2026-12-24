@@ -87,7 +87,16 @@ const d = (u, tabId = 9) => ({
     0,
     "format",
   );
+  live.app(9, { url: renewed, type: "hls" }, "companion", "segment", 0,
+    "protection_marker", {markers:["pssh","SECRET_COOKIE"], part: 12, totalParts: 40, stream: 1, raw: "SECRET_PATH"});
   let r = await live.snapshot(9);
+  const stop = r.events.find(e => e.result === "protection_marker_unverified");
+  assert(stop);
+  assert.deepEqual(Array.from(stop.markers), ["pssh"]);
+  assert.equal(stop.part, 12);
+  assert.equal(stop.totalParts, 40);
+  assert.equal(stop.stream, 1);
+  assert(!Object.hasOwn(stop,"raw"));
   assert.equal(r.counts.player_hls, 6);
   assert.equal(r.counts.player_hls_200, 3);
   assert.equal(r.counts.player_segment_candidate_206, 1);

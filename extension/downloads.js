@@ -57,7 +57,7 @@ chrome.downloads.onChanged.addListener((d) => {
   if (d.state || d.error || d.exists)
     refreshJobs(d.id).catch(() => warn("ERR_DOWNLOAD_FAILED"));
 });
-function sendNative(key, x, quality, tab) {
+function sendNative(key, x, quality, tab, title) {
   if (ports.size) throw Error("ERR_BUSY");
   const port = chrome.runtime.connectNative(host);
   ports.set(key, port);
@@ -72,6 +72,13 @@ function sendNative(key, x, quality, tab) {
           reject(Error("ERR_COMPANION_DISCONNECTED"));
           return;
         }
+        if (!r.oneClick) {
+          finished = true;
+          port.disconnect();
+          ports.delete(key);
+          reject(Error("ERR_COMPANION_UPDATE"));
+          return;
+        }
         ready = true;
         Live.app(tab, x, "companion", "connection", 0, "ok");
         if (!r.progress) {
@@ -80,9 +87,37 @@ function sendNative(key, x, quality, tab) {
         } else resolve();
         return;
       }
+      if (r?.mediaQuality) {
+        const q = r.mediaQuality;
+        if (["advertised", "verified"].includes(q.phase)) {
+          const safe = (n) =>
+            Number.isSafeInteger(n) && n > 0 && n <= 65536 ? n : 0;
+          serialize(async () => {
+            const j = await jobFor(key);
+            if (j)
+              await S.set({
+                [key]: {
+                  ...j,
+                  mediaQuality: {
+                    phase: q.phase,
+                    width: safe(q.width),
+                    height: safe(q.height),
+                    audio: typeof q.audio === "boolean" ? q.audio : null,
+                    audioMode: ["separate", "unknown", "single"].includes(
+                      q.audioMode,
+                    )
+                      ? q.audioMode
+                      : "unknown",
+                  },
+                },
+              });
+          }).catch(() => warn("ERR_STORAGE_FAILED"));
+        }
+        return;
+      }
       if (r?.diagnostic) {
         const d = r.diagnostic;
-        Live.app(tab, x, "companion", d.stage, d.status, d.code);
+        Live.app(tab, x, "companion", d.stage, d.status, d.code, d);
         return;
       }
       if (r?.state === "queued") {
@@ -132,8 +167,32 @@ function sendNative(key, x, quality, tab) {
           () => warn("ERR_STORAGE_FAILED"),
         );
     });
-    port.postMessage({ action: "download", url: x.url, type: x.type, quality });
+    port.postMessage({
+      action: "download",
+      url: x.url,
+      type: x.type,
+      quality,
+      title,
+    });
   });
+}
+function movieTitle(input) {
+  let name =
+    Array.from(
+      String(input || "Video")
+        .normalize("NFC")
+        .replace(/[\x00-\x1f\x7f\\/:*?"<>|]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim()
+        .replace(/[. ]+$/g, "")
+        .replace(/\.(mp4|webm|mov|m4v)$/i, ""),
+    )
+      .slice(0, 100)
+      .join("")
+      .replace(/[. ]+$/g, "") || "Video";
+  if (/^(CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)/i.test(name))
+    name = "_" + name;
+  return name;
 }
 async function start(x, m) {
   const key = "job:" + x.id;
@@ -150,11 +209,12 @@ async function start(x, m) {
     await update(key, "analyzing");
     if (stream(x)) {
       if (
-        !x.analysis?.variants.some((v) => v.id === m.quality && !v.disabled) ||
-        x.analysis.blocked
+        x.analysis?.blocked ||
+        (m.quality !== "auto" &&
+          !x.analysis?.variants.some((v) => v.id === m.quality && !v.disabled))
       )
         throw Error("ERR_UNSUPPORTED_FORMAT");
-      return await sendNative(key, x, m.quality, m.tab);
+      return await sendNative(key, x, m.quality, m.tab, movieTitle(m.title));
     }
     if (!isSub(x)) await checkVideo(x.url);
     let url = x.url;
@@ -163,11 +223,7 @@ async function start(x, m) {
       const srt = toSrt(await readSource(x.url));
       url = "data:text/plain;charset=utf-8," + encodeURIComponent(srt);
     }
-    const name = String(m.title || "Video")
-      .replace(/[\x00-\x1f\\/:*?"<>|~]/g, " ")
-      .replace(/\s+/g, " ")
-      .trim()
-      .slice(0, 80);
+    const name = movieTitle(m.title);
     if (
       (await chrome.downloads.search({ state: "in_progress" })).some(
         (d) => d.url === url,
@@ -177,8 +233,10 @@ async function start(x, m) {
     const downloadId = await chrome.downloads.download({
       url,
       filename:
-        "Video - " + name + "-Tab" + m.tab + "." + (m.srt ? "srt" : x.type),
-      saveAs: !m.batch,
+        (m.batch ? name + "-Tab" + m.tab : name) +
+        "." +
+        (m.srt ? "srt" : x.type),
+      saveAs: isSub(x) && !m.batch,
       conflictAction: "uniquify",
     });
     await update(key, "downloading", { downloadId });
