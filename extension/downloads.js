@@ -64,7 +64,19 @@ function update(key, state, props = {}) {
             ),
           );
     await S.set({ [key]: job });
+    showOnPage(job);
   });
+}
+// The icon on the page shows the progress. At most one message in a second,
+// and always one for the end.
+const shownAt = new Map();
+function showOnPage({ tab, state }) {
+  if (!Number.isInteger(tab)) return;
+  const busy = active(state);
+  if (busy && Date.now() - (shownAt.get(tab) || 0) < 1000) return;
+  if (busy) shownAt.set(tab, Date.now());
+  else shownAt.delete(tab);
+  Suggest.tell(tab);
 }
 async function syncDownload(key, job) {
   if (!job?.downloadId || !active(job.state)) return;
@@ -98,6 +110,7 @@ async function syncDownload(key, job) {
       next = addStep(next, "output", status, meta);
     } else next = addStep(next, "download", status, meta);
     await S.set({ [key]: next });
+    showOnPage(next);
   });
 }
 async function refreshJobs(id) {
@@ -518,6 +531,11 @@ async function start(x, m) {
     if (x.drive) return await startDrive(key, x, m);
     if (!isSub(x) && (await resumeDownload(key, x, last))) return;
     if (!isSub(x)) await checkVideo(x.url);
+    const sound = soundFor(x, (await jobFor("tab" + m.tab))?.items || []);
+    if (sound && (await L.get({ autoMerge: true })).autoMerge) {
+      await checkVideo(sound.url);
+      return startPair(key, x, m, movieTitle(m.title), sound);
+    }
     let url = x.url;
     if (m.srt) {
       if (!["vtt", "ttml"].includes(x.type))

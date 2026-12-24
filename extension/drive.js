@@ -276,6 +276,20 @@ async function startDrive(key, x, m) {
     warn("ERR_STORAGE_FAILED"),
   );
 }
+// Picture and sound of a post are two files. Read both, then join them.
+function startPair(key, x, m, title, sound) {
+  if (transfers.size >= 3) throw Error("ERR_BUSY");
+  const part = (item, kind, ext) => {
+    const { lines, expires } = mediaTag(item.url);
+    return { url: item.url, kind, ext, height: lines, expires };
+  };
+  const parts = [part(x, "video", "mp4"), part(sound, "audio", "m4a")];
+  const transfer = { task: crypto.randomUUID(), cancelled: false };
+  transfers.set(key, transfer);
+  runTransfer(key, x, m, title, parts, transfer).catch(() =>
+    warn("ERR_STORAGE_FAILED"),
+  );
+}
 async function runTransfer(key, x, m, title, parts, transfer) {
   const { task } = transfer;
   const saved = [];
@@ -294,6 +308,7 @@ async function runTransfer(key, x, m, title, parts, transfer) {
         files: parts.map((p) => ({
           url: p.url,
           track: p.kind === "audio" ? "audio" : "video",
+          signedIn: !!x.drive,
         })),
       }).catch(() => reject(Error("ERR_DOWNLOAD_FAILED")));
     });
@@ -355,7 +370,8 @@ async function runTransfer(key, x, m, title, parts, transfer) {
     )
       code = "ERR_URL_EXPIRED";
     // Google allowed the file, so this is about the link of one version.
-    else if (code === "ERR_ACCESS_DENIED") code = "ERR_DRIVE_LINK";
+    else if (code === "ERR_ACCESS_DENIED")
+      code = x.drive ? "ERR_DRIVE_LINK" : httpCode(failure.status);
     if (code === "ERR_CANCELLED") await discard(saved);
     await update(key, code === "ERR_CANCELLED" ? "cancelled" : "failed", {
       error: code,

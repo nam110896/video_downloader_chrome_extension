@@ -1,4 +1,4 @@
-# Video Stream Downloader 1.13.0
+# Video Stream Downloader 1.14.0
 
 Tiện ích Chrome Manifest V3 có giao diện tiếng Việt, giúp tìm video và phụ đề rời trong tab đang phát mà không cần mở F12. Bạn chọn nguồn và bấm tải. Ứng dụng Windows đi kèm có thể ghép các luồng HLS/DASH được hỗ trợ thành MP4.
 
@@ -11,6 +11,11 @@ Tiện ích Chrome Manifest V3 có giao diện tiếng Việt, giúp tìm video 
 **Dùng:** mở trang có video, bấm phát, bấm biểu tượng tiện ích, bấm **Tải MP4**. Tệp nằm trong Downloads.
 
 **Nâng cấp từ 1.8.0 trở về trước:** gỡ tiện ích cũ trong Chrome rồi làm lại ba bước trên một lần, vì ID tiện ích đã được cố định. Các lựa chọn trong Cài đặt trở về mặc định.
+
+## Có gì mới trong 1.14.0
+
+- **Icon ở góc phải trên của video:** rê chuột để xem tên video, bấm để chọn cách tải. Trong lúc tải, icon hiện tiến trình.
+- **Sửa tệp Facebook không mở được:** ứng dụng tải cả tệp thay cho một đoạn, rồi tự ghép hình với tiếng khi có Companion.
 
 ## Có gì mới trong 1.13.0
 
@@ -42,7 +47,7 @@ Sau khi cập nhật, tải lại các tab Drive và Facebook đang mở. Google
 
 **Tự phát hiện video khi lướt web**
 
-- Khi video bạn đang xem có nguồn tải được, một nút nhỏ **Tải video** hiện ở góc trên của video. Bấm nút để mở bảng chọn của đúng video đó: chất lượng, tiếng, phụ đề, trạng thái tải. Không có gì tự tải.
+- Khi video bạn đang xem có nguồn tải được, một icon nhỏ hiện ở góc phải trên của video. Rê chuột để xem tên video. Bấm nút để mở bảng chọn của đúng video đó: chất lượng, tiếng, phụ đề, trạng thái tải. Không có gì tự tải.
 - Nút tránh các nút có sẵn của trang, tự ẩn khi toàn màn hình, hình trong hình (PiP) hoặc khi đang ghi hình. Bấm **×** để ẩn cho video đó.
 - Bảng tin cuộn vô hạn: chỉ xét video đang thấy, tối đa bốn nút cùng lúc. Nếu không chắc nguồn nào thuộc video nào thì không gợi ý. Popup vẫn liệt kê mọi nguồn như trước.
 - Playlist HLS/DASH chỉ được đọc sau khi bạn bấm nút.

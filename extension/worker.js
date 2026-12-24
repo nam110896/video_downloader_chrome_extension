@@ -204,8 +204,10 @@ function detect(d) {
   const mime = header("content-type").split(";")[0].trim().toLowerCase();
   const p = u.pathname.toLowerCase();
   if (mime === "text/html") return "html";
+  // The sound of a post is listed, because its picture needs it.
   const audio =
-    /\.(m4a|cmfa|aac)$/.test(p) || /^audio\/(?!.*mpegurl)/.test(mime);
+    !mediaTag(d.url)?.video &&
+    (/\.(m4a|cmfa|aac)$/.test(p) || /^audio\/(?!.*mpegurl)/.test(mime));
   if (
     audio ||
     /\.(ts|m4s|cmfv)$|\/(init|seg(ment)?|chunk|frag)[-_.\d].*\.mp4$/.test(p) ||
@@ -234,11 +236,16 @@ function detect(d) {
     }[mime] ||
     ext;
   if (!type) return d.type === "media" ? "unknown" : "other";
+  const url = fileAddress(d.url);
+  // The length of one piece is not the size of the file.
   const size =
-    Number(header("content-range").split("/")[1] || header("content-length")) ||
+    (url === d.url &&
+      Number(
+        header("content-range").split("/")[1] || header("content-length"),
+      )) ||
     0;
   const item = {
-    url: d.url,
+    url,
     unverified: !d.ip,
     domain: u.host,
     type,

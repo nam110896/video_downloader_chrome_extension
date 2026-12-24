@@ -69,6 +69,8 @@ const messages = {
     "Không thấy tệp sau khi tải. Kiểm tra phần mềm diệt virus và thư mục Downloads.",
   ERR_OUTPUT_INVALID:
     "Tệp tải về không hợp lệ. Thử lại hoặc chọn chất lượng khác.",
+  ERR_ONLY_A_PIECE:
+    "Nguồn này chỉ là một đoạn của video nên tệp sẽ không mở được. Tải lại trang, phát video rồi thử lại.",
   ERR_OUTPUT_AUDIO_MISSING:
     "Tệp sau khi ghép không có tiếng nên không được lưu. Thử chất lượng khác.",
   ERR_DISK_FULL: "Ổ đĩa không đủ chỗ trống. Giải phóng dung lượng rồi thử lại.",
@@ -92,7 +94,7 @@ const messages = {
   ERR_STORAGE_FAILED:
     "Không truy cập được bộ nhớ. Xóa danh sách cũ rồi thử lại.",
   ERR_COMPANION_UPDATE:
-    "Companion đang dùng là bản cũ. Hãy thay thư mục Windows bằng bản trong gói Full 1.13.0.",
+    "Companion đang dùng là bản cũ. Hãy thay thư mục Windows bằng bản trong gói Full 1.14.0.",
   ERR_COMPANION_DISCONNECTED:
     "Chưa kết nối Companion. Mở Windows\\Companion.exe, phần mềm sẽ tự kết nối.",
   ERR_INVALID_MEDIA_URL: "Nguồn không còn hợp lệ. Quét lại tab đang phát.",

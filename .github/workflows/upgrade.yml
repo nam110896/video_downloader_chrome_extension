@@ -1,7 +1,7 @@
 name: Extension integration
 on:
   push:
-    branches: [upgrade/v1.1-download-manager, fix/diagnostics-1.2, feature/video-recording-fallback, feature/live-stream-diagnostics, feature/one-click-best-quality, fix/hls-video-download-and-auto-merge, feature/multi-quality-parallel-av-merge, feature/simple-setup-and-ui, feature/1.10.0-provider-compatibility, feature/smart-video-discovery, feature/1.12.0-google-drive, fix/drive-permission-states, fix/hls-403-diagnostics]
+    branches: [upgrade/v1.1-download-manager, fix/diagnostics-1.2, feature/video-recording-fallback, feature/live-stream-diagnostics, feature/one-click-best-quality, fix/hls-video-download-and-auto-merge, feature/multi-quality-parallel-av-merge, feature/simple-setup-and-ui, feature/1.10.0-provider-compatibility, feature/smart-video-discovery, feature/1.12.0-google-drive, fix/drive-permission-states, fix/hls-403-diagnostics, feature/video-corner-icon]
 permissions:
   contents: read
 jobs:
@@ -42,7 +42,7 @@ jobs:
       - run: bash scripts/package.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: portable-1.13.0
+          name: portable-1.14.0
           path: release/*
           compression-level: 0
           retention-days: 7
@@ -56,6 +56,6 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: portable-1.13.0
+          name: portable-1.14.0
           path: release
       - run: python tests/windows_ping.py

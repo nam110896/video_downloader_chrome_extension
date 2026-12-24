@@ -190,13 +190,33 @@ assert.deepEqual(
     video_id: "1234567890123",
     duration_s: 31,
   }),
-  { video: "1234567890123", seconds: 31, lines: 720, part: "video" },
+  {
+    expires: 0x69800000 * 1000,
+    video: "1234567890123",
+    seconds: 31,
+    lines: 720,
+    part: "video",
+  },
 );
 assert.equal(facts({ vencode_tag: "dash_ln_heaac_vbr3_audio" }).part, "audio");
 assert.deepEqual(
   facts({ vencode_tag: "xpv_progressive.FACEBOOK..C3.360.sve_sd" }),
-  { video: "", seconds: 0, lines: 360, part: "" },
+  { expires: 0x69800000 * 1000, video: "", seconds: 0, lines: 360, part: "" },
 );
+const whole = (u) => call("fileAddress(input)", u);
+assert.equal(
+  whole("https://a.fbcdn.net/a.mp4?x=%2B&bytestart=9&byteend=99&oh=1"),
+  "https://a.fbcdn.net/a.mp4?x=%2B&oh=1",
+);
+assert.equal(
+  whole("https://a.fbcdn.net/a.mp4?bytestart=9&byteend=99"),
+  "https://a.fbcdn.net/a.mp4",
+);
+for (const same of [
+  "https://a.fbcdn.net/a.mp4?x=%2B&oh=1",
+  "https://cdn.example.org/a.mp4?bytestart=9&byteend=99",
+])
+  assert.equal(whole(same), same);
 assert.equal(
   call("mediaTag(input)", "https://a.fbcdn.net/a.mp4?efg=broken"),
   null,

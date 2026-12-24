@@ -433,6 +433,12 @@ async function checkVideo(url) {
   }
   if (/pssh|encv|enca|<ContentProtection/.test(data))
     throw Error("Có dấu hiệu mã hóa. Đã dừng tải.");
+  // A piece of an MP4 without its header opens in no player.
+  if (
+    /^(moof|styp|sidx|mdat)$/.test(data.slice(4, 8)) &&
+    !data.includes("moov")
+  )
+    throw Error("ERR_ONLY_A_PIECE");
   if (!data || /^\s*(?:<|#EXTM3U)/.test(data))
     throw Error("Phản hồi không phải video trực tiếp");
 }

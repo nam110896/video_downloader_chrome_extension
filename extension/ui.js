@@ -168,7 +168,7 @@ function renderStatus(a, x) {
     add(
       box,
       "p",
-      "Đã lưu hai tệp hình và tiếng riêng. Mở Companion 1.13.0 rồi bấm Ghép tệp để có một tệp MP4.",
+      "Đã lưu hai tệp hình và tiếng riêng. Mở Companion 1.14.0 rồi bấm Ghép tệp để có một tệp MP4.",
     );
   if (j.mediaQuality?.declared)
     add(
@@ -489,6 +489,7 @@ async function analyzeSource(x) {
     throw e;
   }
 }
+const soundOnly = (x) => mediaTag(x.url)?.part === "audio";
 function card(x, parent) {
   const a = add(parent, "article");
   a.dataset.id = x.id;
@@ -505,7 +506,9 @@ function card(x, parent) {
     v?.duration >= 60
       ? Math.round(v.duration / 60) + " phút"
       : lasting(v?.duration || tag?.seconds || x.drive?.duration),
-    TAG_PARTS[tag?.part],
+    prefs.autoMerge && !isSub(x) && soundFor(x, items)
+      ? "Hình và tiếng riêng, sẽ tự ghép"
+      : TAG_PARTS[tag?.part],
     !isSub(x) && inParts(x) && "Chỉ là một phần của video",
     x.size && !stream(x) && mb(x.size),
     isSub(x) && x.vi && "Tiếng Việt",
@@ -847,6 +850,7 @@ function render() {
       (b.player?.area || 0) - (a.player?.area || 0) ||
       stream(b) - stream(a) ||
       inParts(a) - inParts(b) ||
+      soundOnly(a) - soundOnly(b) ||
       (b.drive ? b.at : 0) - (a.drive ? a.at : 0) ||
       (b.size || 0) - (a.size || 0),
   );

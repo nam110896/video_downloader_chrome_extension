@@ -335,6 +335,7 @@ const ok = (name) => done.push(name);
     await p.setViewportSize({ width: 960, height: 700 });
     await p.waitForTimeout(500);
     assert.equal(await inside(p, "video"), 1);
+    await p.locator(box).hover();
     await p.locator(box + " .close").click();
     await none(p, 600);
     await p.close();

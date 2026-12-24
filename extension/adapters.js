@@ -95,17 +95,20 @@ const TAG_PARTS = {
   video: "Chỉ có hình, không tiếng",
   audio: "Chỉ có tiếng",
 };
+const TAGGED = /(^|\.)(fbcdn\.net|cdninstagram\.com)$/;
 function mediaTag(url) {
   try {
     const u = new URL(url);
-    if (!/(^|\.)(fbcdn\.net|cdninstagram\.com)$/.test(u.hostname)) return null;
+    if (!TAGGED.test(u.hostname)) return null;
     const text = atob(
       (u.searchParams.get("efg") || "").replace(/-/g, "+").replace(/_/g, "/"),
     );
     const v = JSON.parse(text);
     const kind = String(v.vencode_tag || "");
     const seconds = Math.round(Number(v.duration_s));
+    const end = parseInt(u.searchParams.get("oe") || "", 16) * 1000;
     return {
+      expires: end > 1e12 && end < 1e13 ? end : 0,
       video: /^\d{6,24}$/.test(v.video_id) ? String(v.video_id) : "",
       seconds: seconds > 0 && seconds < 1e6 ? seconds : 0,
       lines: Number(kind.match(/(?:^|[_.])(\d{3,4})p?(?=$|[_.])/)?.[1]) || 0,
@@ -114,6 +117,25 @@ function mediaTag(url) {
   } catch {
     return null;
   }
+}
+// The player adds bytestart and byteend to the address of a file to read it
+// piece by piece. One piece alone cannot be played, so the file itself is
+// listed. Every other parameter stays exactly as it was.
+function fileAddress(url) {
+  const [path, query = ""] = url.split(/\?(.*)/s);
+  const rest = query.split("&").filter((p) => !/^byte(start|end)=/.test(p));
+  if (!TAGGED.test(new URL(url).hostname) || rest.join("&") === query)
+    return url;
+  return path + (rest.length ? "?" + rest.join("&") : "");
+}
+// The separate sound of a picture-only file: same video, same frame.
+function soundFor(item, items) {
+  const tag = mediaTag(item.url);
+  if (tag?.part !== "video" || !tag.video) return undefined;
+  return items.findLast((x) => {
+    const t = x.frame === item.frame && mediaTag(x.url);
+    return t && t.part === "audio" && t.video === tag.video;
+  });
 }
 // These players ask for byte ranges through the address itself.
 const inParts = (item) => /[?&]bytestart=/.test(item.url);
