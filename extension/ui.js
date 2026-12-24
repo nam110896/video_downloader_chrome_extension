@@ -168,7 +168,7 @@ function renderStatus(a, x) {
     add(
       box,
       "p",
-      "Đã lưu hai tệp hình và tiếng riêng. Mở Companion 1.14.1 rồi bấm Ghép tệp để có một tệp MP4.",
+      "Đã lưu hai tệp hình và tiếng riêng. Mở Companion 1.15.0 rồi bấm Ghép tệp để có một tệp MP4.",
     );
   if (j.mediaQuality?.declared)
     add(
@@ -490,7 +490,26 @@ async function analyzeSource(x) {
   }
 }
 const OWN_FORMAT =
-  "Video này đang phát bằng định dạng riêng của YouTube, không có tệp hay playlist để tải. Thử tải lại trang rồi bấm Quét lại, hoặc dùng nút Tải xuống của YouTube. Video do bạn đăng có thể tải trong YouTube Studio.";
+  "Video này đang phát bằng định dạng riêng của YouTube, không có tệp hay playlist để tải. Video do bạn đăng có thể tải bằng YouTube Studio.";
+function youtubeHelp(parent) {
+  let host;
+  try {
+    host = new URL(tab.url).hostname;
+  } catch {
+    return;
+  }
+  if (adapterFor(host).name !== "youtube") return;
+  const row = add(parent, "div");
+  row.className = "row";
+  btn(row, "Video của tôi · YouTube Studio", () =>
+    chrome.tabs.create({ url: "https://studio.youtube.com/" }),
+  );
+  btn(row, "Hướng dẫn tải chính thức", () =>
+    chrome.tabs.create({
+      url: "https://support.google.com/youtube/answer/56100/",
+    }),
+  );
+}
 const soundOnly = (x) => mediaTag(x.url)?.part === "audio";
 function card(x, parent) {
   const a = add(parent, "article");
@@ -894,6 +913,7 @@ function render() {
     );
     if ($("enabled").checked)
       btn(empty, "Quét lại", () => $("refresh").onclick(), true);
+    youtubeHelp(empty);
   }
   const unknown = segments.some(
     (s) =>

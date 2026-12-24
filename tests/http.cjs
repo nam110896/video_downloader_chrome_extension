@@ -51,6 +51,13 @@ const token = (exp) =>
   Buffer.from(JSON.stringify({ exp, s: "SECRET" })).toString("base64url") +
   ".c2ln";
 (async () => {
+  // Ambiguous bytes still stop the download, but must not be called confirmed DRM.
+  ctx.fetch = async () =>
+    reply(200, { "content-type": "video/mp4" }, "fixture_pssh");
+  await assert.rejects(
+    vm.runInContext("checkVideo('https://a.example.org/fixture.mp4')", ctx),
+    /ERR_PROTECTION_UNCONFIRMED/,
+  );
   const now = Math.floor(Date.now() / 1000);
   for (const [replies, code, n, reason] of [
     [[reply(401)], "ERR_HTTP_401", 1],

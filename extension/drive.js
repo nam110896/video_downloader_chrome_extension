@@ -79,27 +79,6 @@ function readDrivePage(html, address, status = 200) {
         )
       : 0,
   };
-  const form = html.match(
-    /(<form\b[^>]*\bid="download-form"[^>]*>)([\s\S]*?)<\/form>/i,
-  );
-  if (form) {
-    // Google asks to confirm that a big file is not scanned for viruses.
-    // Pressing download in the popup is that answer, and the card says so.
-    const url = new URL(attribute(form[1], "action"), address);
-    for (const [tag] of form[2].matchAll(/<input\b[^>]*>/gi))
-      if (attribute(tag, "type") === "hidden" && attribute(tag, "name"))
-        url.searchParams.set(attribute(tag, "name"), attribute(tag, "value"));
-    if (
-      url.protocol === "https:" &&
-      /^(drive\.usercontent|drive|docs)\.google\.com$/.test(url.hostname)
-    )
-      return {
-        ...about,
-        state: DRIVE.ALLOWED,
-        url: url.href,
-        unscanned: true,
-      };
-  }
   const title = plain(html.match(/<title>([^<]*)/i)?.[1] || "");
   const note = ["uc-error-caption", "uc-error-subcaption"]
     .map((c) => html.match(new RegExp(`class="${c}"[^>]*>([\\s\\S]*?)</p>`)))
@@ -119,11 +98,38 @@ function readDrivePage(html, address, status = 200) {
   if (status === 401) return is(DRIVE.AUTH, "ERR_DRIVE_LOGIN");
   if (says(/need (access|permission)|request access|cần (có )?quyền truy cập/i))
     return is(DRIVE.AUTH, "ERR_DRIVE_ACCESS");
-  // Only words of Google about the owner or the permission are a refusal.
-  if (/\bowner\b|permission|chủ sở hữu|chủ tệp|quyền tải/i.test(note))
+  // A generic reference to the owner or permission is not a refusal.
+  // Unknown stays unknown and is never treated as permission to download.
+  const explicitDenial =
+    /(?:owner.{0,100}(?:has disabled downloads?|(?:has not|hasn't) given.{0,50}permission|does not allow|doesn't allow|has restricted downloads?)|download(?:s|ing)? (?:is|are|has been) (?:disabled|not allowed|restricted)|permission to download.{0,30}(?:denied|not granted)|(?:chủ sở hữu|chủ tệp).{0,100}(?:chưa cấp|đã tắt|không cho|đã hạn chế)|không (?:có |được cấp )?quyền tải)/i;
+  if (explicitDenial.test(note))
     return is(DRIVE.RESTRICTED, "ERR_DRIVE_DENIED");
   if (status === 404 || status === 410)
     return is(DRIVE.UNKNOWN, "ERR_DRIVE_MISSING");
+  const form = html.match(
+    /(<form\b[^>]*\bid="download-form"[^>]*>)([\s\S]*?)<\/form>/i,
+  );
+  if (form && status >= 200 && status < 300) {
+    // Google asks to confirm that a big file is not scanned for viruses.
+    // Pressing download in the popup is that answer, and the card says so.
+    const url = new URL(attribute(form[1], "action"), address);
+    for (const [tag] of form[2].matchAll(/<input\b[^>]*>/gi))
+      if (attribute(tag, "type") === "hidden" && attribute(tag, "name"))
+        url.searchParams.set(attribute(tag, "name"), attribute(tag, "value"));
+    if (
+      url.protocol === "https:" &&
+      !url.username &&
+      !url.password &&
+      !url.port &&
+      /^(drive\.usercontent|drive|docs)\.google\.com$/.test(url.hostname)
+    )
+      return {
+        ...about,
+        state: DRIVE.ALLOWED,
+        url: url.href,
+        unscanned: true,
+      };
+  }
   return is(DRIVE.UNKNOWN, "ERR_DRIVE_UNKNOWN");
 }
 function headerName(value) {
@@ -133,10 +139,34 @@ function headerName(value) {
   } catch {
     // Use the short form.
   }
-  return (value.match(/filename="([^"]*)"/i)?.[1] || "").slice(0, 200);
+  const short = value.match(/(?:^|;)\s*filename\s*=\s*(?:"([^"]*)"|([^;]*))/i);
+  return (short?.[1] || short?.[2] || "").trim().slice(0, 200);
 }
 // Files that are certainly no video. Anything unclear is left to the user.
 const NO_VIDEO = /^(text|image)\/|\/(pdf|zip|msword)\b|officedocument/i;
+const originalTypes = {
+  "video/mp4": "mp4",
+  "video/webm": "webm",
+  "video/quicktime": "mov",
+  "video/x-matroska": "mkv",
+  "video/x-msvideo": "avi",
+  "video/mpeg": "mpg",
+  "video/mp2t": "ts",
+  "video/3gpp": "3gp",
+  "video/x-m4v": "m4v",
+};
+function originalExtension(name, mime) {
+  const ext = String(name || "")
+    .match(VIDEO_NAME)?.[1]
+    .toLowerCase();
+  const type = String(mime || "")
+    .split(";")[0]
+    .trim()
+    .toLowerCase();
+  return (
+    (Object.hasOwn(originalTypes, type) ? originalTypes[type] : "") || ext || ""
+  );
+}
 async function askOnce(file) {
   const url = driveAddress("download", file);
   const res = await fetch(url, {
@@ -150,6 +180,7 @@ async function askOnce(file) {
     /(^|\.)(google\.com|googleusercontent\.com)$/.test(end.hostname);
   const how = res.headers.get("content-disposition") || "";
   const type = res.headers.get("content-type") || "";
+  const mime = type.split(";")[0].trim().toLowerCase();
   if (
     res.ok &&
     mine &&
@@ -162,6 +193,7 @@ async function askOnce(file) {
       ...(NO_VIDEO.test(type) &&
         !VIDEO_NAME.test(name) && { error: "ERR_DRIVE_UNSUPPORTED" }),
       url: end.href,
+      mime: Object.hasOwn(originalTypes, mime) ? mime : "",
       name,
       size: Number(res.headers.get("content-length")) || 0,
     };
@@ -251,11 +283,11 @@ async function startDrive(key, x, m) {
   const title = movieTitle(String(wanted).trim().replace(VIDEO_NAME, ""));
   if (["original", "auto", undefined].includes(m.quality)) {
     const name = access.name || x.name || "";
-    const ext = name.match(VIDEO_NAME)?.[1].toLowerCase() || "mp4";
+    const ext = originalExtension(name, access.mime);
     await step(key, "download", "started", {});
     const downloadId = await chrome.downloads.download({
       url: access.url,
-      filename: title + "." + ext,
+      filename: title + (ext ? "." + ext : ""),
       saveAs: false,
       conflictAction: "uniquify",
     });

@@ -1,4 +1,4 @@
-# Danh sách chức năng, bản 1.14.1
+# Danh sách chức năng, bản 1.15.0
 
 Đối chiếu với bản 1.9.0 (commit `a0c48de`). Mọi chức năng cũ được giữ. "Hoạt động" nghĩa là kiểm thử ghi ở cột cuối đã chạy đạt với mẫu tự tạo trên Linux. Mục có "(CI)" chạy trên GitHub Actions. Không có dòng nào là cam kết tương thích với một trang web cụ thể.
 
@@ -56,3 +56,9 @@ Tên `test_*` nằm trong `tests/test_engine.py`. Tên còn lại là tệp tron
 | **Mới 1.12.0:** tải theo đoạn và ghép tự động | extension/pieces.js, drive.js, companion/main.py | Hoạt động | drive-browser, test_join |
 | **Mới 1.12.0:** tệp TXT danh sách link, Copy link | extension/links.js, ui.js, setup.js | Hoạt động | drive, drive-browser |
 | **Mới 1.12.0:** tên bài Facebook, xem thử trong popup | extension/adapters.js, suggest.js, ui.js | Hoạt động | drive, drive-browser (trang giả lập) |
+
+### Bổ sung 1.15.0
+
+- Google Drive: phân biệt từ chối có bằng chứng, trạng thái chưa rõ và tên/định dạng tệp gốc; test drive.
+- YouTube: nút mở Studio và trợ giúp chính thức trong trạng thái không có nguồn; test popup.
+- Dấu hiệu bảo vệ chưa xác minh trên video trực tiếp: thông báo chính xác và dừng an toàn; test http.

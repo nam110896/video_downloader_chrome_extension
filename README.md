@@ -1,16 +1,23 @@
-# Video Stream Downloader 1.14.1
+# Video Stream Downloader 1.15.0
 
 Tiện ích Chrome Manifest V3 có giao diện tiếng Việt, giúp tìm video và phụ đề rời trong tab đang phát mà không cần mở F12. Bạn chọn nguồn và bấm tải. Ứng dụng Windows đi kèm có thể ghép các luồng HLS/DASH được hỗ trợ thành MP4.
 
 ## Cài đặt nhanh
 
-1. Tải `VideoStreamDownloader-1.9.0-Full-Win64.zip`, giải nén toàn bộ vào một thư mục cố định.
+1. Tải `VideoStreamDownloader-1.15.0-Full-Win64.zip`, giải nén toàn bộ vào một thư mục cố định.
 2. Nhấp đúp `Windows/Companion.exe`, bấm **Kết nối với Chrome**. Không cần chép ID hay cài thêm gì.
 3. Mở `chrome://extensions/`, bật **Chế độ dành cho nhà phát triển**, bấm **Tải tiện ích đã giải nén** và chọn thư mục `extension`. Trang hướng dẫn tự mở và kiểm tra kết nối.
 
 **Dùng:** mở trang có video, bấm phát, bấm biểu tượng tiện ích, bấm **Tải MP4**. Tệp nằm trong Downloads.
 
 **Nâng cấp từ 1.8.0 trở về trước:** gỡ tiện ích cũ trong Chrome rồi làm lại ba bước trên một lần, vì ID tiện ích đã được cố định. Các lựa chọn trong Cài đặt trở về mặc định.
+
+## Sửa trong 1.15.0
+
+- Google Drive: phân biệt xác nhận máy chủ từ chối với phản hồi nhắc tới chủ sở hữu/quyền truy cập nhưng chưa đủ bằng chứng. Phản hồi chưa rõ không đồng nghĩa được phép tải; chỉ tải khi Google xác nhận cho phép.
+- Tệp gốc Drive: nhận đúng tên tệp từ Content-Disposition và phần mở rộng từ tên/MIME đã nhận diện. Không tự đổi WebM/MOV hoặc tệp chưa rõ định dạng thành MP4.
+- YouTube: nếu trang không cung cấp nguồn tải tương thích, popup có nút YouTube Studio và hướng dẫn tải video của mình theo https://support.google.com/youtube/answer/56100/. Icon và khả năng nhận diện nguồn hợp lệ hiện có được giữ nguyên.
+- Kiểm tra video trực tiếp: dấu hiệu byte đáng ngờ được báo là chưa xác nhận DRM, vẫn dừng an toàn. Không bỏ điều kiện quyền truy cập, bảo vệ hoặc định dạng không hỗ trợ.
 
 ## Sửa trong 1.14.1
 

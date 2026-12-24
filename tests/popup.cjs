@@ -413,6 +413,28 @@ const { chromium } = require("playwright"),
     await page.getByText("Nâng cao").click();
     await page.locator("#clear").click();
     await page.locator(".empty").waitFor();
+    const youtube = await page.evaluate(() => {
+      tab.url = "https://www.youtube.com/watch?v=fixture";
+      items = [];
+      segments = ["0|youtube|own"];
+      render();
+      window.openedOfficial = [];
+      chrome.tabs.create = async ({ url }) => {
+        window.openedOfficial.push(url);
+      };
+      return document.getElementById("list").innerText;
+    });
+    assert.match(youtube, /YouTube Studio/);
+    await page
+      .getByRole("button", { name: "Video của tôi · YouTube Studio" })
+      .click();
+    await page
+      .getByRole("button", { name: "Hướng dẫn tải chính thức" })
+      .click();
+    assert.deepEqual(await page.evaluate(() => openedOfficial), [
+      "https://studio.youtube.com/",
+      "https://support.google.com/youtube/answer/56100/",
+    ]);
     assert.deepEqual(errors, []);
     console.log(
       "Popup layouts 380/420/440, long names, XSS, settings, controls, folded sources and empty state OK",

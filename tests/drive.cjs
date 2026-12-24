@@ -177,6 +177,34 @@ assert.equal(
   call("headerName(input)", "attachment; filename*=UTF-8''B%C3%A0i.mp4"),
   "Bài.mp4",
 );
+assert.equal(
+  call("headerName(input)", "attachment; filename=Lesson.webm"),
+  "Lesson.webm",
+);
+for (const [name, mime, ext] of [
+  ["Lesson", "video/webm", "webm"],
+  ["Lesson", "video/quicktime; charset=binary", "mov"],
+  ["Lesson.MKV", "application/octet-stream", "mkv"],
+  ["Lesson", "application/octet-stream", ""],
+])
+  assert.equal(call("originalExtension(...input)", [name, mime]), ext);
+const vague = page(
+  '<p class="uc-error-subcaption">Something went wrong. Contact the owner for information about permission.</p>',
+);
+assert.equal(vague.state, "PERMISSION_UNKNOWN");
+assert.equal(vague.error, "ERR_DRIVE_UNKNOWN");
+assert.equal(call("driveAccess(input).ready", vague), false);
+for (const status of [401, 403, 404])
+  assert.notEqual(
+    call(
+      "readDrivePage(input.html, 'https://drive.google.com/uc', input.status).state",
+      {
+        html: form("https://drive.usercontent.google.com/download"),
+        status,
+      },
+    ),
+    "DOWNLOAD_ALLOWED",
+  );
 
 // Facebook: the address says which video, how long and which track.
 const tag = (v) =>
@@ -513,7 +541,51 @@ assert.equal(
   ];
   for (const [name, replies, ...want] of cases)
     assert.deepEqual(await ask(...replies), want, name);
-  console.log("Drive formats, permission states, link list, Facebook tags OK");
+
+  let requestCount = 0,
+    saved;
+  ctx.chrome.downloads = {
+    download: async (options) => {
+      requestCount++;
+      saved = options;
+      return 7;
+    },
+  };
+  ctx.step = async () => {};
+  ctx.update = async () => {};
+  ctx.syncDownload = async () => {};
+  ctx.jobFor = async () => ({});
+  ctx.movieTitle = (s) => s;
+  ctx.accessReply = {};
+  vm.runInContext("checkDrive = async () => accessReply", ctx);
+  for (const state of [
+    "AUTH_REQUIRED",
+    "DOWNLOAD_RESTRICTED",
+    "PERMISSION_UNKNOWN",
+  ]) {
+    ctx.accessReply = { state };
+    await assert.rejects(
+      vm.runInContext(
+        "startDrive('job:1',{name:'Lesson',drive:{}},{title:'Lesson',quality:'original'})",
+        ctx,
+      ),
+    );
+  }
+  assert.equal(requestCount, 0);
+  ctx.accessReply = {
+    state: "DOWNLOAD_ALLOWED",
+    mime: "video/webm",
+    url: "https://drive.google.com/uc",
+  };
+  await vm.runInContext(
+    "startDrive('job:1',{name:'Lesson',drive:{}},{title:'Lesson',quality:'original'})",
+    ctx,
+  );
+  assert.equal(requestCount, 1);
+  assert.equal(saved.filename, "Lesson.webm");
+  console.log(
+    "Drive formats, permission states, original file extension, link list, Facebook tags OK",
+  );
 })().catch((e) => {
   console.error(e);
   process.exitCode = 1;

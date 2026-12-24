@@ -428,7 +428,7 @@ const done = [];
 
     // The owner switched downloads off.
     const b = await open(`https://drive.google.com/file/d/${LOCKED}/view`);
-    await b.ui.getByText(/Chủ tệp đã tắt quyền/).waitFor({ timeout: 8000 });
+    await b.ui.getByText(/Google xác nhận tệp bị giới hạn quyền tải/).waitFor({ timeout: 8000 });
     await b.ui.getByText(/Google: The owner has disabled/).waitFor();
     assert.equal(
       await b.ui.locator("#list button", { hasText: "Tải video" }).isDisabled(),
@@ -449,7 +449,7 @@ const done = [];
     await o.ui.getByText("Google: HTTP 403").waitFor();
     await o.ui.getByText(/Thông tin tìm thấy: .*1080p, 720p, tiếng/).waitFor();
     assert(await save.isDisabled());
-    assert(!/Chủ tệp đã tắt/.test(await o.ui.locator("#list").innerText()));
+    assert(!/Google xác nhận tệp bị giới hạn quyền tải/.test(await o.ui.locator("#list").innerText()));
     if (process.env.SHOT) await o.ui.screenshot({ path: process.env.SHOT });
     mode.well = true;
     await o.ui.getByText("Kiểm tra lại", { exact: true }).click();

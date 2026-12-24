@@ -432,7 +432,7 @@ async function checkVideo(url) {
     await reader.cancel();
   }
   if (/pssh|encv|enca|<ContentProtection/.test(data))
-    throw Error("Có dấu hiệu mã hóa. Đã dừng tải.");
+    throw Error("ERR_PROTECTION_UNCONFIRMED");
   // A piece of an MP4 without its header opens in no player.
   if (
     /^(moof|styp|sidx|mdat)$/.test(data.slice(4, 8)) &&
