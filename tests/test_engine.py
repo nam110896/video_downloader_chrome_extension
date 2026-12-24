@@ -589,6 +589,11 @@ class Tests(unittest.TestCase):
             info=json.loads(subprocess.check_output(['ffprobe','-v','error','-show_entries','stream=codec_type,width,height','-of','json',str(d/'Merged.mp4')]))
             self.assertEqual({s['codec_type'] for s in info['streams']},{'audio','video'})
             self.assertEqual(q[-1],dict(phase='verified',width=1280,height=720,audio=True,audioMode='separate'))
+            # With automatic merging off, only the picture is fetched.
+            asked=[];q=[]
+            with patch.object(e,'get',side_effect=lambda url,*a:asked.append(url) or read(url)):
+                e.save(dict(type='hls',url='https://example.org/master.m3u8',quality='auto',audio='none'),d/'Only.mp4',lambda *_:None,lambda:False,quality=q.append)
+            self.assertFalse(q[-1]['audio']);self.assertFalse([u for u in asked if 'audio' in u])
             print('Separate HLS video and audio: verified MP4 has both tracks')
 
     def test_dash_quality(self):
@@ -598,6 +603,7 @@ class Tests(unittest.TestCase):
             result=e.dash('https://example.org/master.mpd','auto',events.append)
             self.assertEqual(events[0]['height'],1080)
             self.assertTrue(result[0][0].endswith('high-init.mp4'))
+            self.assertEqual(len(e.dash('https://example.org/master.mpd','auto',audio='none')),1)
             self.assertTrue(e.dash('https://example.org/master.mpd','low')[0][0].endswith('low-init.mp4'))
 
     def test_files(self):
@@ -790,8 +796,11 @@ class Tests(unittest.TestCase):
                     w.main.click()
                 self.assertIn('Companion.exe',warn.call_args[0][2]);self.assertEqual(store,{})
                 (d/'Companion.exe').touch()
-                w.main.click()
+                # Opening the program connects it, without a click.
+                w.begin()
                 self.assertIn('Đã kết nối',w.state.text())
+                with patch.object(main,'connect') as again:
+                    w.begin();again.assert_not_called()
                 self.assertEqual(json.loads((d/'host.json').read_text('utf8'))['allowed_origins'],[main.ORIGIN])
                 w.folder.click();self.assertEqual(app.clipboard().text(),str(d.parent/'extension'))
                 # A moved folder counts as not connected.

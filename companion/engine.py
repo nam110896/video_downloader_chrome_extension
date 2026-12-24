@@ -324,6 +324,7 @@ def hls(url,q,quality=lambda _:None,audio='auto'):
     begin('audio')
     group=attr(lines[idx],'AUDIO')
     choices=[l for l in lines if l.startswith('#EXT-X-MEDIA:') and attr(l,'TYPE')=='AUDIO' and group and attr(l,'GROUP-ID')==group]
+    if audio=='none':group='';choices=[];audio='auto'
     if group:require(choices,'Không tìm thấy nhóm âm thanh được khai báo','ERR_AUDIO_NOT_FOUND',track='audio')
     require(choices or audio=='auto','Chất lượng này không có track âm thanh riêng','ERR_AUDIO_INCOMPATIBLE',track='audio')
     if choices:
@@ -367,7 +368,8 @@ def dash(url,q,quality=lambda _:None,audio='auto'):
     require(len(videos)==1,'Không xác định được chất lượng','ERR_QUALITY_NOT_FOUND')
     valid_audio=[(a,r) for a,r in audios if supported(a,r)]
     require(not audios or valid_audio,'Không hỗ trợ track âm thanh DASH','ERR_UNSUPPORTED_FORMAT',track='audio')
-    if audio!='auto':
+    if audio=='none':valid_audio=[]
+    elif audio!='auto':
         valid_audio=[(a,r) for a,r in valid_audio if r.get('id')==audio]
         require(valid_audio,'Không còn track âm thanh đã chọn','ERR_AUDIO_NOT_FOUND',track='audio')
     elif valid_audio:

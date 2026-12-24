@@ -7,7 +7,7 @@ from PySide6.QtWidgets import (QApplication,QFileDialog,QLabel,
                                QMessageBox,QProgressBar,QPushButton,QVBoxLayout,QWidget)
 
 NAME='com.vsd.downloader'
-VERSION='1.10.0'
+VERSION='1.11.0'
 ROOT=Path(sys.executable if getattr(sys,'frozen',False) else __file__).resolve().parent
 CONFIG=ROOT/(NAME+'.json')
 # Fixed by "key" in extension/manifest.json, so nobody has to copy it.
@@ -371,9 +371,14 @@ class Home(QWidget):
         except Exception:
             QMessageBox.warning(self,'VSD','Không thực hiện được. Kiểm tra quyền ghi thư mục và giải nén lại toàn bộ tệp ZIP.')
 
+    def begin(self):
+        """Opening the Companion is enough. A copy in another folder takes over."""
+        if not connected():
+            self.act(self.link)
+
     def link(self):
         connect();self.refresh()
-        self.note.setText('Xong. Quay lại Chrome, mở video rồi bấm biểu tượng tiện ích. Đừng di chuyển thư mục này; nếu có, hãy bấm Kết nối lại.')
+        self.note.setText('Xong. Quay lại Chrome, mở video rồi bấm biểu tượng tiện ích. Đừng di chuyển thư mục này. Nếu đã di chuyển, chỉ cần mở lại Companion.exe.')
 
     def unlink(self):
         disconnect();self.refresh();self.note.setText('Đã gỡ kết nối.')
@@ -420,7 +425,7 @@ def choose_pairs(parent=None):
 def main():
     app=QApplication([sys.argv[0]])
     if len(sys.argv)==1:
-        home=Home();home.show()
+        home=Home();home.show();QTimer.singleShot(0,home.begin)
         return app.exec()
     if sys.argv[1:]==['--connect']:
         connect()
@@ -430,7 +435,7 @@ def main():
     src,dst=streams()
     job=receive(src)
     tool('ffmpeg');tool('ffprobe')
-    payload=json.dumps(dict(ok=True,progress=True,turbo=True,multi=True,control=True,version=VERSION,**({'oneClick':True} if 'title' in job else {}))).encode()
+    payload=json.dumps(dict(ok=True,progress=True,turbo=True,multi=True,control=True,videoOnly=True,version=VERSION,**({'oneClick':True} if 'title' in job else {}))).encode()
     dst.write(struct.pack('<I',len(payload))+payload);dst.flush()
     if job['action']=='ping':
         return 0
