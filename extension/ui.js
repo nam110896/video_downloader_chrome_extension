@@ -206,10 +206,37 @@ function card(x) {
       async () => {
         notify("Đang phân tích danh sách phát…");
         try {
-          const parsed =
-            x.type === "dash"
-              ? parseMedia("dash", await readSource(x.url))
-              : undefined;
+          let parsed;
+          if (x.type === "dash") {
+            let status = 0,
+              text;
+            try {
+              text = await readSource(x.url, (n) => {
+                status = n;
+              });
+              await request("diagApp", x, {
+                stage: "playlist",
+                status,
+                code: "ok",
+              });
+            } catch (e) {
+              await request("diagApp", x, {
+                stage: "playlist",
+                status,
+                code: problem(e),
+              }).catch(() => {});
+              throw e;
+            }
+            try {
+              parsed = parseMedia("dash", text);
+            } catch (e) {
+              await request("diagApp", x, {
+                stage: "format",
+                code: problem(e),
+              }).catch(() => {});
+              throw e;
+            }
+          }
           await request("analyze", x, { parsed });
           choices.delete(x.id);
           await reload();

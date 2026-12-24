@@ -42,7 +42,7 @@ async function fingerprint(url) {
 }
 const pending = new Map();
 let queue = Promise.resolve();
-importScripts("diagnostics.js");
+importScripts("live.js", "diagnostics.js");
 function warn(code) {
   console.warn(code);
 }
@@ -225,12 +225,14 @@ function onResponse(d) {
     warn("ERR_INVALID_MEDIA_URL");
   }
   reportResponse(d, reason);
+  Live.observe(d, reason, d.statusCode);
 }
 chrome.webRequest.onResponseStarted.addListener(onResponse, urls, [
   "responseHeaders",
 ]);
 chrome.tabs.onRemoved.addListener((id) => {
   expireTrace(id);
+  Live.clear(id);
   clearTab(id, true);
 });
 function alarm() {
@@ -243,6 +245,7 @@ chrome.runtime.onStartup.addListener(alarm);
 chrome.alarms.onAlarm.addListener(() =>
   serialize(async () => {
     expireTrace();
+    Live.prune();
     const { ttl } = await L.get({ ttl: 60 });
     for (const [k, v] of Object.entries(await S.get(null))) {
       if (/^tab\d+$/.test(k) && Date.now() - v.time > ttl * 60000) {

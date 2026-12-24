@@ -73,13 +73,14 @@ def receive(f):
 
 class Task(QThread):
     progress=Signal(int,str)
+    diagnostic=Signal(dict)
     def run(self):
         self.result='Hoàn tất'
         try:
             if self.job["type"]=="webm":
                 convert_recording(self.job["source"],self.dest,self.progress.emit,self.isInterruptionRequested)
             else:
-                save(self.job,self.dest,self.progress.emit,self.isInterruptionRequested)
+                save(self.job,self.dest,self.progress.emit,self.isInterruptionRequested,self.diagnostic.emit)
         except Problem as e:
             self.result=str(e)
         except Exception:
@@ -112,7 +113,18 @@ class Window(QWidget):
         self.task=Task(self)
         self.task.job=job
         self.task.progress.connect(self.update_status)
+        self.task.diagnostic.connect(self.publish_diagnostic)
         self.task.finished.connect(self.finished)
+
+    def publish_diagnostic(self,event):
+        if self.dst is None:
+            return
+        message=json.dumps(dict(diagnostic=event)).encode()
+        try:
+            self.dst.write(struct.pack('<I',len(message))+message)
+            self.dst.flush()
+        except (OSError,ValueError):
+            self.dst=None
 
     def publish(self,state,p=0):
         if self.dst is None:

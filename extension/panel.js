@@ -1,5 +1,84 @@
 // Explicit sampling. Copying the report never copies media addresses.
-let lastReport = null;
+let lastReport = null,
+  refreshing = false;
+function showLive(live) {
+  $("liveCounts").replaceChildren();
+  $("liveEvents").replaceChildren();
+  $("liveStatus").textContent = live?.started
+    ? "Tự theo dõi từ " + new Date(live.started).toLocaleTimeString("vi-VN")
+    : "Chưa có tín hiệu playlist hoặc đoạn media. Hãy phát video.";
+  if (!live) return;
+  const c = live.counts;
+  for (const [label, value] of [
+    ["Playlist HLS / DASH", (c.player_hls || 0) + " / " + (c.player_dash || 0)],
+    ["Request đoạn media (ước tính)", c.player_segment_candidate || 0],
+    ["Lần chuyển trang", live.generation],
+    [
+      "URL playlist thay đổi",
+      live.playlists.reduce((n, p) => n + p.changes, 0),
+    ],
+    ["Sự kiện cũ đã bỏ", live.discardedEvents],
+  ]) {
+    const line = add($("liveCounts"), "p");
+    add(line, "strong", label + " · ");
+    add(line, "span", String(value));
+  }
+  for (const [actor, label] of [
+    ["player", "Trình phát"],
+    ["extension", "Extension"],
+    ["companion", "Companion"],
+  ]) {
+    const parts = [200, 206, 401, 403, 404].map(
+      (n) =>
+        n +
+        ": " +
+        Object.entries(c)
+          .filter(([k]) => k.startsWith(actor + "_") && k.endsWith("_" + n))
+          .reduce((v, [, x]) => v + x, 0),
+    );
+    add($("liveCounts"), "p", label + " · " + parts.join(" | "));
+  }
+  for (const p of live.playlists) {
+    add(
+      $("liveEvents"),
+      "p",
+      p.id +
+        " · lần đầu " +
+        p.first +
+        " · thay đổi " +
+        p.changes +
+        " · exp (UTC) " +
+        (p.expiry || "không rõ"),
+    );
+  }
+  for (const e of [...live.events].reverse()) {
+    add(
+      $("liveEvents"),
+      "p",
+      [
+        e.at,
+        e.actor,
+        e.stage,
+        e.source,
+        e.status || "",
+        e.change || e.result || "",
+      ]
+        .filter(Boolean)
+        .join(" · "),
+    );
+  }
+}
+function reportText() {
+  return (
+    "VIDEO STREAM DOWNLOADER - LIVE DIAGNOSTIC REPORT\n" +
+    "All times UTC. URL, host, token, cookies and authorization headers excluded. " +
+    "JWT exp is unverified. HTTP counts are observed events, including repeated requests; segment candidates are heuristic. " +
+    "No HTTP status means none was observed. Correlation is by playlist host/path within this session, not evidence of single-use tokens. " +
+    "Companion events describe the selected parent playlist; child requests have their own stage.\n" +
+    "Ask AI to compare player/extension/companion, identify the failing stage, and list missing evidence without assuming DRM or token replay restrictions.\n\n" +
+    JSON.stringify(lastReport, null, 2)
+  );
+}
 const yesNo = (v) => (v === undefined ? "Chưa rõ" : v ? "Có" : "Không");
 function metric(name, value) {
   const row = add($("metrics"), "div");
@@ -8,6 +87,7 @@ function metric(name, value) {
 }
 function showReport(d) {
   lastReport = { version: chrome.runtime.getManifest().version, ...d };
+  showLive(d.live);
   $("metrics").replaceChildren();
   $("recent").replaceChildren();
   const c = d.trace?.counts || {};
@@ -20,7 +100,7 @@ function showReport(d) {
       : d.enabled === false
         ? "Tự động phát hiện đang tắt. Bật lại trong Cài đặt."
         : !d.trace
-          ? "Bấm Đo và tải lại, phát video rồi mở lại Chẩn đoán."
+          ? "Đang theo dõi media tự động. Có thể đo chi tiết nếu cần."
           : (d.active ? "Đang đo" : "Đã dừng") +
             " từ " +
             new Date(d.trace.started).toLocaleTimeString("vi-VN") +
@@ -133,10 +213,35 @@ function setupPanel() {
   });
   bind($("updateReport"), () => inspect());
   bind($("resetReport"), () => inspect("traceClear"));
+  const exportReport = async () => {
+    if (!(await inspect()))
+      notify("Worker không phản hồi; xuất báo cáo lỗi kết nối.");
+    const a = document.createElement("a");
+    a.href =
+      "data:text/plain;charset=utf-8," + encodeURIComponent(reportText());
+    a.download =
+      "VSD-Diagnostic-" +
+      new Date().toISOString().replace(/[:.]/g, "-") +
+      ".txt";
+    document.body.append(a);
+    a.click();
+    a.remove();
+  };
+  bind($("exportReport"), exportReport);
+  bind($("exportQuick"), exportReport);
+  setInterval(async () => {
+    if ($("panel").hidden || refreshing) return;
+    refreshing = true;
+    try {
+      await inspect();
+    } finally {
+      refreshing = false;
+    }
+  }, 2000);
   bind($("copyReport"), async () => {
     if (!lastReport) return;
     try {
-      await navigator.clipboard.writeText(JSON.stringify(lastReport, null, 2));
+      await navigator.clipboard.writeText(reportText());
       notify("Đã sao chép báo cáo không kèm URL.");
     } catch {
       throw Error("ERR_COPY");

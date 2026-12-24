@@ -57,7 +57,7 @@ chrome.downloads.onChanged.addListener((d) => {
   if (d.state || d.error || d.exists)
     refreshJobs(d.id).catch(() => warn("ERR_DOWNLOAD_FAILED"));
 });
-function sendNative(key, x, quality) {
+function sendNative(key, x, quality, tab) {
   if (ports.size) throw Error("ERR_BUSY");
   const port = chrome.runtime.connectNative(host);
   ports.set(key, port);
@@ -73,10 +73,16 @@ function sendNative(key, x, quality) {
           return;
         }
         ready = true;
+        Live.app(tab, x, "companion", "connection", 0, "ok");
         if (!r.progress) {
           finished = true;
           update(key, "external").then(resolve, reject);
         } else resolve();
+        return;
+      }
+      if (r?.diagnostic) {
+        const d = r.diagnostic;
+        Live.app(tab, x, "companion", d.stage, d.status, d.code);
         return;
       }
       if (r?.state === "queued") {
@@ -90,6 +96,19 @@ function sendNative(key, x, quality) {
       if (!r || !Object.hasOwn(labels, r.state) || r.state === "external")
         return;
       finished = !active(r.state);
+      if (finished)
+        Live.app(
+          tab,
+          x,
+          "companion",
+          "download",
+          0,
+          r.state === "completed"
+            ? "ok"
+            : r.state === "cancelled"
+              ? "cancelled"
+              : "unknown",
+        );
       update(key, r.state, {
         progress: Math.min(100, Math.max(0, Number(r.progress) || 0)),
         error: r.state === "failed" ? "ERR_DOWNLOAD_FAILED" : null,
@@ -97,6 +116,15 @@ function sendNative(key, x, quality) {
     });
     port.onDisconnect.addListener(() => {
       void chrome.runtime.lastError;
+      if (!finished)
+        Live.app(
+          tab,
+          x,
+          "companion",
+          "connection",
+          0,
+          "ERR_COMPANION_DISCONNECTED",
+        );
       ports.delete(key);
       if (!ready) reject(Error("ERR_COMPANION_DISCONNECTED"));
       else if (!finished)
@@ -126,7 +154,7 @@ async function start(x, m) {
         x.analysis.blocked
       )
         throw Error("ERR_UNSUPPORTED_FORMAT");
-      return await sendNative(key, x, m.quality);
+      return await sendNative(key, x, m.quality, m.tab);
     }
     if (!isSub(x)) await checkVideo(x.url);
     let url = x.url;
@@ -157,6 +185,7 @@ async function start(x, m) {
     await syncDownload(key, await jobFor(key));
   } catch (e) {
     const code = problem(e);
+    Live.app(m.tab, x, "extension", "download", 0, code);
     await update(key, code === "ERR_CANCELLED" ? "cancelled" : "failed", {
       error: code,
     });
@@ -166,7 +195,35 @@ async function start(x, m) {
   }
 }
 async function analyze(x, tab, parsed) {
-  const result = parsed || parseMedia(x.type, await readSource(x.url));
+  let result = parsed;
+  if (!parsed) {
+    let status = 0,
+      text;
+    try {
+      text = await readSource(x.url, (n) => {
+        status = n;
+        Live.app(
+          tab,
+          x,
+          "extension",
+          "playlist",
+          n,
+          n < 400 ? "ok" : "unknown",
+        );
+      });
+    } catch (e) {
+      if (!status || status < 400)
+        Live.app(tab, x, "extension", "playlist", 0, problem(e));
+      throw e;
+    }
+    try {
+      result = parseMedia(x.type, text);
+    } catch (e) {
+      Live.app(tab, x, "extension", "format", 0, problem(e));
+      throw e;
+    }
+  }
+  Live.app(tab, x, "extension", "format", 0, result.blocked ? "format" : "ok");
   if (
     !Array.isArray(result.variants) ||
     !Array.isArray(result.tracks) ||
@@ -223,6 +280,7 @@ async function handle(m) {
   if (m.action === "clear") return clearTab(m.tab);
   if (m.action === "disable") {
     expireTrace(null);
+    Live.clear(null);
     for (const id of pending.keys()) clearTab(id);
     for (const k of Object.keys(await S.get(null)))
       if (/^tab\d+$/.test(k)) await clearTab(+k.slice(3));
@@ -243,10 +301,18 @@ async function handle(m) {
   const x = (await jobFor(k))?.items.find((i) => i.id === m.id);
   if (!x || !x.id || !/^https?:\/\//.test(x.url))
     throw Error("ERR_INVALID_MEDIA_URL");
-  if (x.blockedByPlayer && m.action !== "cancel")
+  if (m.action === "diagApp") {
+    Live.app(m.tab, x, "extension", m.stage, m.status, m.code);
+    return;
+  }
+  if (x.blockedByPlayer && m.action !== "cancel") {
+    Live.app(m.tab, x, "extension", "format", 0, "protected");
     throw Error("ERR_DRM_PROTECTED");
-  if (x.unverified && m.action !== "cancel")
+  }
+  if (x.unverified && m.action !== "cancel") {
+    Live.app(m.tab, x, "extension", "playlist", 0, "ERR_INVALID_MEDIA_URL");
     throw Error("ERR_INVALID_MEDIA_URL");
+  }
   if (m.action === "analyze" && stream(x))
     return analyze(x, m.tab, x.type === "dash" ? m.parsed : null);
   if (m.action === "block" && stream(x))

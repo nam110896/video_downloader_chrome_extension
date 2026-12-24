@@ -77,8 +77,22 @@
       <p>Đang đọc danh sách…</p>
     </main>
     <section id="panel" hidden aria-label="Chẩn đoán">
+      <h2>Live Stream Diagnostics</h2>
+      <button id="exportReport" class="primary">
+        Export Diagnostic Report (.txt)
+      </button>
+      <p>
+        Tự theo dõi tab khi video phát. Xuất TXT cho AI, không chứa URL hoặc
+        token.
+      </p>
+      <p id="liveStatus"></p>
+      <div id="liveCounts"></div>
+      <details>
+        <summary>Lịch sử playlist và lỗi</summary>
+        <div id="liveEvents"></div>
+      </details>
       <div class="row">
-        <button id="measure" class="primary">Đo và tải lại</button
+        <button id="measure" class="primary">Đo chi tiết và tải lại</button
         ><button id="updateReport">Cập nhật</button
         ><button id="copyReport">Sao chép báo cáo</button>
       </div>
@@ -99,6 +113,8 @@
     <footer>
       <button id="diagnostics" aria-controls="panel" aria-expanded="false">
         Chẩn đoán</button
+      ><button id="exportQuick" title="Export Diagnostic Report">
+        Xuất TXT</button
       ><button id="record">VIDEO RECORDER</button
       ><button id="multi" hidden>3 server</button><span id="count"></span
       ><span id="version"></span>

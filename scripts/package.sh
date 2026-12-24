@@ -23,10 +23,10 @@ cd "$tmp/app"
 python -m ziglang cc -target x86_64-windows-gnu -municode -Wl,--subsystem,windows -Os -s companion/launcher.c -lshell32 -luser32 -o Windows/Companion.exe
 python companion/portable.py "$tmp/input"
 for file in Companion.exe ffmpeg.exe ffprobe.exe python312.dll PySide6/plugins/platforms/qwindows.dll; do test -s "Windows/$file"; done
-zip -q -r "$tmp/VideoStreamDownloader-1.4.0-Chrome.zip" extension README.md AUDIT.md
-zip -q -1 -r "$tmp/VideoStreamDownloader-1.4.0-Full-Win64.zip" extension README.md AUDIT.md package.json package-lock.json eslint.config.mjs tests companion Windows -x '*__pycache__*' '*.pyc'
+zip -q -r "$tmp/VideoStreamDownloader-1.5.0-Chrome.zip" extension README.md AUDIT.md
+zip -q -1 -r "$tmp/VideoStreamDownloader-1.5.0-Full-Win64.zip" extension README.md AUDIT.md package.json package-lock.json eslint.config.mjs tests companion Windows -x '*__pycache__*' '*.pyc'
 for file in "$tmp"/*.zip; do unzip -tq "$file"; done
 cd "$root/release"
 cp "$tmp"/*.zip .
-cp ../releases/v1.4.0.md .
-sha256sum VideoStreamDownloader-1.4.0-{Chrome,Full-Win64}.zip > SHA256SUMS.txt
+cp ../releases/v1.5.0.md .
+sha256sum VideoStreamDownloader-1.5.0-{Chrome,Full-Win64}.zip > SHA256SUMS.txt

@@ -129,13 +129,14 @@ function toSrt(text) {
   if (!cues.length) throw Error("Không có câu phụ đề");
   return cues.join("\r\n\r\n") + "\r\n";
 }
-async function readSource(url) {
+async function readSource(url, observed = () => {}) {
   const res = await fetch(url, {
     credentials: "omit",
     redirect: "error",
     referrerPolicy: "no-referrer",
     signal: AbortSignal.timeout(15000),
   });
+  observed(res.status);
   if (!res.ok)
     throw Error("HTTP " + res.status + " · Hãy phát lại để lấy nguồn mới.");
   const reader = res.body.getReader(),
