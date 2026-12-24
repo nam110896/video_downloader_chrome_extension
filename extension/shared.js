@@ -94,7 +94,7 @@ const messages = {
   ERR_STORAGE_FAILED:
     "Không truy cập được bộ nhớ. Xóa danh sách cũ rồi thử lại.",
   ERR_COMPANION_UPDATE:
-    "Companion đang dùng là bản cũ. Hãy thay thư mục Windows bằng bản trong gói Full 1.14.0.",
+    "Companion đang dùng là bản cũ. Hãy thay thư mục Windows bằng bản trong gói Full 1.14.1.",
   ERR_COMPANION_DISCONNECTED:
     "Chưa kết nối Companion. Mở Windows\\Companion.exe, phần mềm sẽ tự kết nối.",
   ERR_INVALID_MEDIA_URL: "Nguồn không còn hợp lệ. Quét lại tab đang phát.",

@@ -222,6 +222,7 @@ function showReport(d) {
     metric("Dấu hiệu media / bị lọc tổng cộng", pair("candidates", "filtered"));
     metric("Dấu hiệu HLS / DASH", pair("hls", "dash"));
     metric("Đoạn media / âm thanh", pair("segment", "audio"));
+    metric("Luồng định dạng riêng của trang", c.ownFormat || 0);
     metric("Media chưa rõ / khác", pair("unknown", "other"));
     metric("Thiếu IP / IP bị chặn", pair("noIP", "privateIP"));
     metric("HTML / HTTP ngoài 2xx", pair("html", "http"));

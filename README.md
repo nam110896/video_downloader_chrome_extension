@@ -1,4 +1,4 @@
-# Video Stream Downloader 1.14.0
+# Video Stream Downloader 1.14.1
 
 Tiện ích Chrome Manifest V3 có giao diện tiếng Việt, giúp tìm video và phụ đề rời trong tab đang phát mà không cần mở F12. Bạn chọn nguồn và bấm tải. Ứng dụng Windows đi kèm có thể ghép các luồng HLS/DASH được hỗ trợ thành MP4.
 
@@ -11,6 +11,11 @@ Tiện ích Chrome Manifest V3 có giao diện tiếng Việt, giúp tìm video 
 **Dùng:** mở trang có video, bấm phát, bấm biểu tượng tiện ích, bấm **Tải MP4**. Tệp nằm trong Downloads.
 
 **Nâng cấp từ 1.8.0 trở về trước:** gỡ tiện ích cũ trong Chrome rồi làm lại ba bước trên một lần, vì ID tiện ích đã được cố định. Các lựa chọn trong Cài đặt trở về mặc định.
+
+## Sửa trong 1.14.1
+
+- **Icon trên YouTube:** bản 1.11.0 đến 1.14.0 cố ý không hiện icon trên YouTube. Giới hạn đó đã được gỡ, icon hiện như trên trang khác khi có nguồn tải được.
+- **Khi YouTube không đưa ra link:** nếu video phát bằng định dạng riêng của YouTube, popup nói rõ lý do thay vì chỉ ghi "Chưa thấy video".
 
 ## Có gì mới trong 1.14.0
 
@@ -59,7 +64,7 @@ Sau khi cập nhật, tải lại các tab Drive và Facebook đang mở. Google
 | Trang HTML5, HLS, DASH thông thường | Gợi ý khi thấy nguồn đầy đủ |
 | Facebook, Instagram | Chỉ gợi ý khi trang dùng tệp video đầy đủ. Nhiều video được gửi theo từng mảnh, khi đó không có nút trên trang, popup vẫn liệt kê |
 | X, Reddit, Vimeo, Dailymotion, TikTok | Gợi ý khi trang dùng tệp hoặc playlist đọc được. Máy chủ vẫn có thể từ chối |
-| YouTube | Không có nút trên trang. Popup vẫn liệt kê nguồn và có nút tải, nhưng máy chủ thường chuyển hướng nên có thể lỗi `ERR_REDIRECT_BLOCKED` |
+| YouTube | Có icon và nút tải khi YouTube đưa ra playlist hoặc tệp. Nhiều video được phát bằng định dạng riêng, không có link nào để tải, và popup ghi rõ điều đó. Máy chủ cũng có thể chuyển hướng, khi đó lỗi là `ERR_REDIRECT_BLOCKED` |
 | Netflix | Chỉ có hướng dẫn xem offline chính thức |
 
 Các nền tảng trên được kiểm thử bằng trang giả lập, không phải trang thật. Chỉ tải nội dung của bạn hoặc được phép lưu.

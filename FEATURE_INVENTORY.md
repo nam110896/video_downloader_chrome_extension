@@ -1,4 +1,4 @@
-# Danh sách chức năng, bản 1.14.0
+# Danh sách chức năng, bản 1.14.1
 
 Đối chiếu với bản 1.9.0 (commit `a0c48de`). Mọi chức năng cũ được giữ. "Hoạt động" nghĩa là kiểm thử ghi ở cột cuối đã chạy đạt với mẫu tự tạo trên Linux. Mục có "(CI)" chạy trên GitHub Actions. Không có dòng nào là cam kết tương thích với một trang web cụ thể.
 
@@ -50,6 +50,7 @@ Tên `test_*` nằm trong `tests/test_engine.py`. Tên còn lại là tệp tron
 - Trình phát có khóa đặt trong Shadow DOM hoặc trang chặn quyền chèn mã.
 | **Mới 1.12.0:** Google Drive: danh sách chất lượng, tệp gốc, chỉ tiếng, quyền tải | extension/drive*.js | Hoạt động | drive, drive-browser (trang giả lập) |
 | **Mới 1.14.0:** icon góc phải có tên và tiến trình, tải trọn tệp Facebook rồi ghép tiếng | extension/discover.js, suggest.js, adapters.js, drive.js | Hoạt động | discover-browser, drive-browser (trang giả lập) |
+| **Mới 1.14.1:** icon trên YouTube, thông báo khi trang chỉ phát định dạng riêng | extension/adapters.js, worker.js, ui.js | Hoạt động | unit, discover, discover-browser |
 | **Mới 1.13.0:** mã lỗi HTTP theo bằng chứng, thử lại có giới hạn, báo cáo chẩn đoán an toàn | companion/engine.py, extension/shared.js, analysis.js, tasks.js, panel.js | Hoạt động | http, popup, test_engine (máy chủ giả lập) |
 | **Mới 1.12.1:** bốn trạng thái quyền tải Drive, lỗi kỹ thuật tách khỏi lỗi quyền | extension/drive-formats.js, drive.js, ui.js | Hoạt động | drive, drive-browser (trang giả lập) |
 | **Mới 1.12.0:** tải theo đoạn và ghép tự động | extension/pieces.js, drive.js, companion/main.py | Hoạt động | drive-browser, test_join |

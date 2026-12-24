@@ -281,7 +281,7 @@ const state = async (videos, items, more = {}, url) => {
   );
   assert.deepEqual(
     await state([video(1)], [hls], {}, "https://www.youtube.com/watch"),
-    [["h", "UNSUPPORTED", false]],
+    [["h", "UNKNOWN", true]],
   );
 
   // Site lists, the switch, a recording and the official-only service.

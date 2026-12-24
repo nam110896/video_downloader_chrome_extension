@@ -185,6 +185,30 @@ function boot() {
   for (let i = 0; i < 1000; i++) send(i + ".ts");
   await vm.runInContext("flushAll()", ctx);
   assert.equal(data.tab5.segments.length, 1);
+  // What each kind of YouTube response is taken for. The same since 1.9.0,
+  // except that the site's own format is now named.
+  for (const [mime, want, path = "videoplayback?itag=1"] of [
+    ["application/vnd.apple.mpegurl", "hls", "api/manifest/hls_variant/id/a"],
+    ["application/dash+xml", "dash", "api/manifest/dash/id/a"],
+    ["video/mp4", "mp4"],
+    ["video/webm", "webm"],
+    ["audio/mp4", "audio"],
+    ["application/vnd.yt-ump", "ownFormat"],
+  ])
+    assert.equal(
+      ctx.detect({
+        url: "https://manifest.googlevideo.com/" + path,
+        initiator: "https://www.youtube.com",
+        type: "xmlhttprequest",
+        statusCode: 200,
+        ip: "8.8.8.8",
+        tabId: 6,
+        frameId: 0,
+        parentFrameId: -1,
+        responseHeaders: [{ name: "Content-Type", value: mime }],
+      }),
+      want,
+    );
   const master = data.tab5.items.find((x) => x.type === "hls");
   const movie = "Đấu Phá Thương Khung Phần 5-6 Tập 219 Thuyết Minh";
   assert(
