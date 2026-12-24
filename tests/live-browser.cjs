@@ -37,12 +37,21 @@ const server = http.createServer((req, res) => {
   }
   if (u.pathname.endsWith(".m3u8")) {
     res.setHeader("Content-Type", "application/vnd.apple.mpegurl");
+    if (u.pathname === "/denied.m3u8" || u.pathname === "/missing.m3u8") {
+      res.statusCode = u.pathname === "/denied.m3u8" ? 401 : 404;
+      return res.end("Fixture error");
+    }
     if (seen.has(req.url)) {
       res.statusCode = 403;
       return res.end("Denied");
     }
     seen.add(req.url);
     return res.end("#EXTM3U\n#EXTINF:1,\nseg.ts\n#EXT-X-ENDLIST");
+  }
+  if (u.pathname !== "/seg.ts") {
+    res.statusCode = 404;
+    res.setHeader("Content-Type", "text/plain");
+    return res.end("Not found");
   }
   res.statusCode = 206;
   res.setHeader("Content-Type", "video/mp2t");
@@ -77,6 +86,8 @@ const server = http.createServer((req, res) => {
     await p.reload();
     await p.evaluate(async (p) => {
       await fetch(p + "&revision=2");
+      await fetch("/denied.m3u8");
+      await fetch("/missing.m3u8");
     }, playlist);
     const ui = await ctx.newPage();
     await ui.goto(sw.url().replace("worker.js", "index.html"));
@@ -111,12 +122,18 @@ const server = http.createServer((req, res) => {
     const r = JSON.parse(report.slice(report.indexOf("\n\n") + 2)).live;
     assert.equal(r.counts.player_hls_200, 2);
     assert.equal(r.counts.player_segment_candidate_206, 1);
+    assert.equal(r.counts.player_hls_401, 1);
+    assert.equal(r.counts.player_hls_404, 1);
     assert.equal(r.counts.extension_playlist_403, 1);
     assert.equal(r.playlists[0].changes, 1);
     assert.equal(
       r.playlists[0].expiry,
       new Date(1900000000 * 1000).toISOString(),
     );
+    await ui.locator("#diagnostics").click();
+    const quick = ui.waitForEvent("download");
+    await ui.locator("#exportQuick").click();
+    assert((await quick).suggestedFilename().endsWith(".txt"));
     console.log(
       "Actual Chromium TXT export: two player HTTP 200, one segment HTTP 206, one extension HTTP 403, one URL change, redaction passed",
     );
