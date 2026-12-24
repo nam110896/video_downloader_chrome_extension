@@ -1,4 +1,4 @@
-# Danh sách chức năng, bản 1.10.0
+# Danh sách chức năng, bản 1.11.0
 
 Đối chiếu với bản 1.9.0 (commit `a0c48de`). Mọi chức năng cũ được giữ. "Hoạt động" nghĩa là kiểm thử ghi ở cột cuối đã chạy đạt với mẫu tự tạo trên Linux. Mục có "(CI)" chạy trên GitHub Actions. Không có dòng nào là cam kết tương thích với một trang web cụ thể.
 
@@ -25,16 +25,26 @@
 | Cài đặt một nút, trang hướng dẫn, ID cố định | companion/main.py, extension/setup.html | Hoạt động | test_setup, provider, windows_ping (CI) |
 | Popup gọn, sáng/tối, 380 đến 440 px | extension/index.html, style.css | Hoạt động | popup |
 | Chỉ kết nối địa chỉ công khai, ghim IP | companion/engine.py | Hoạt động | test_addresses |
-| **Mới:** hướng dẫn chính thức cho Netflix, không tải, không ghi | extension/provider.js | Hoạt động | provider, provider-browser |
-| **Mới:** mã "chưa xác nhận DRM", trình phát có khóa | extension/player.js, companion/engine.py | Hoạt động | provider-browser, test_unconfirmed_protection |
-| **Mới:** recorder kiểm tra khóa trong khung con | extension/capture-worker.js | Hoạt động | provider-browser, record (CI) |
-| **Mới:** tạm dừng và nối tiếp MP4 trực tiếp | extension/downloads.js, ui.js | Hoạt động | provider-browser |
-| **Mới:** báo lệch phiên bản Companion | extension/ui.js, companion/main.py | Hoạt động | popup, test_versions |
+| hướng dẫn chính thức cho Netflix, không tải, không ghi | extension/provider.js | Hoạt động | provider, provider-browser |
+| mã "chưa xác nhận DRM", trình phát có khóa | extension/player.js, companion/engine.py | Hoạt động | provider-browser, test_unconfirmed_protection |
+| recorder kiểm tra khóa trong khung con | extension/capture-worker.js | Hoạt động | provider-browser, record (CI) |
+| tạm dừng và nối tiếp MP4 trực tiếp | extension/downloads.js, ui.js | Hoạt động | provider-browser |
+| báo lệch phiên bản Companion | extension/ui.js, companion/main.py | Hoạt động | popup, test_versions |
+| **Mới 1.11.0:** tìm video HTML5, iframe, video thêm sau, video bị gỡ | extension/discover.js | Hoạt động | discover-browser |
+| **Mới 1.11.0:** nút Tải video, tránh nút của trang, toàn màn hình, ghi hình | extension/discover.js | Hoạt động | discover-browser (PiP chưa có kiểm thử riêng) |
+| **Mới 1.11.0:** bảng tin cuộn vô hạn kiểu Facebook | extension/adapters.js, discover.js | Hoạt động | discover-browser (trang giả lập) |
+| **Mới 1.11.0:** adapter tám nền tảng, ghép video với nguồn, sáu trạng thái | extension/adapters.js, suggest.js | Hoạt động | discover, discover-browser (X, YouTube) |
+| **Mới 1.11.0:** số trên biểu tượng, thông báo tùy chọn không lặp | extension/suggest.js | Hoạt động | discover, discover-browser |
+| **Mới 1.11.0:** cài đặt gợi ý, danh sách trang, lựa chọn ưu tiên | extension/ui.js, suggest.js | Hoạt động | discover, discover-browser |
+| **Mới 1.11.0:** số liệu phát hiện trong bảng chẩn đoán và TXT | extension/panel.js, diagnostics.js | Hoạt động | discover-browser |
+| **Mới 1.11.0:** tắt tự ghép tiếng | companion/engine.py | Hoạt động | test_separate_audio, test_dash_quality |
+| **Mới 1.11.0:** Companion tự kết nối khi mở | companion/main.py | Hoạt động | test_setup |
 
 Tên `test_*` nằm trong `tests/test_engine.py`. Tên còn lại là tệp trong `tests/`.
 
 ## Chưa xác minh
 
 - Máy Windows thật của người dùng. CI Windows chỉ kiểm tra đăng ký, ping và một tác vụ lỗi.
+- Facebook, Instagram, TikTok, X, Reddit, Vimeo, Dailymotion thật.
 - Trang Netflix thật. Kiểm thử dùng trang giả lập có cùng tên máy chủ trong trình duyệt riêng, không kết nối ra ngoài.
 - Trình phát có khóa đặt trong Shadow DOM hoặc trang chặn quyền chèn mã.

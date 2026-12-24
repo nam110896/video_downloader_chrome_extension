@@ -77,7 +77,8 @@ const server = http.createServer((req, res) => {
     await p.goto("http://127.0.0.1:" + server.address().port);
     const id = await sw.evaluate(
       async () =>
-        (await chrome.tabs.query({ active: true, currentWindow: true }))[0].id,
+        // The setup page can be the active tab by now.
+        (await chrome.tabs.query({ url: "http://127.0.0.1/*" }))[0].id,
     );
     const playlist = "/" + secrets[0] + "/playlist.m3u8" + q;
     await p.evaluate(async (p) => {

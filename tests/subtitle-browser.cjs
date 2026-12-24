@@ -71,7 +71,7 @@ const { chromium } = require("playwright"),
     await guide.locator("#result.error").waitFor({ timeout: 8000 });
     assert.match(
       await guide.locator("#result").innerText(),
-      /Kết nối với Chrome/,
+      /tự kết nối/,
     );
     const p = await ctx.newPage();
     await p.goto("http://127.0.0.1:" + server.address().port);
