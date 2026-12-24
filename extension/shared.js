@@ -9,7 +9,38 @@ const messages = {
     "Nguồn không được hỗ trợ. Hãy thử một bản video khác.",
   ERR_DRM_PROTECTED: "Có dấu hiệu mã hóa. Chỉ sử dụng nguồn không được bảo vệ.",
   ERR_DOWNLOAD_FAILED:
-    "Không thể xác nhận tệp tải. Kiểm tra lịch sử Chrome và dung lượng trống.",
+    "Tải không thành công nhưng chưa rõ nguyên nhân. Bấm Xuất TXT để lấy báo cáo, rồi thử lại.",
+  ERR_MANIFEST_FETCH:
+    "Không tải được playlist. Phát lại video để làm mới nguồn rồi thử lại.",
+  ERR_MANIFEST_PARSE:
+    "Không hiểu nội dung playlist. Bấm Phân tích để xem chi tiết hoặc chọn nguồn khác.",
+  ERR_RENDITION_NOT_FOUND:
+    "Playlist không còn chất lượng hoặc track đã chọn. Bấm Đọc lại rồi chọn lại.",
+  ERR_VIDEO_DOWNLOAD:
+    "Không tải được dữ liệu hình. Phát lại video rồi bấm Thử lại.",
+  ERR_AUDIO_DOWNLOAD:
+    "Không tải được dữ liệu tiếng. Phát lại video rồi bấm Thử lại.",
+  ERR_CHROME_DOWNLOAD_INTERRUPTED:
+    "Chrome ngắt lượt tải. Kiểm tra mạng và Lịch sử tải rồi thử lại.",
+  ERR_REDIRECT_BLOCKED:
+    "Máy chủ chuyển hướng sang địa chỉ khác. Companion không đi theo để bảo vệ máy. Chọn nguồn khác.",
+  ERR_URL_EXPIRED:
+    "Liên kết đã hết hạn. Tải lại trang, phát video rồi tải ngay từ nguồn mới.",
+  ERR_FFMPEG_FAILED:
+    "FFmpeg hoặc FFprobe không chạy được. Chép lại thư mục Windows từ gói Full.",
+  ERR_MUX_FAILED:
+    "Không ghép được hình và tiếng thành MP4. Thử chất lượng khác.",
+  ERR_CONTAINER_UNSUPPORTED:
+    "Codec của nguồn không lưu được trong MP4 nếu không mã hóa lại. Thử chất lượng khác.",
+  ERR_OUTPUT_NOT_FOUND:
+    "Không thấy tệp sau khi tải. Kiểm tra phần mềm diệt virus và thư mục Downloads.",
+  ERR_OUTPUT_INVALID:
+    "Tệp tải về không hợp lệ. Thử lại hoặc chọn chất lượng khác.",
+  ERR_OUTPUT_AUDIO_MISSING:
+    "Tệp sau khi ghép không có tiếng nên không được lưu. Thử chất lượng khác.",
+  ERR_DISK_FULL: "Ổ đĩa không đủ chỗ trống. Giải phóng dung lượng rồi thử lại.",
+  ERR_FILE_WRITE:
+    "Không ghi được tệp. Kiểm tra quyền ghi thư mục Downloads rồi thử lại.",
   ERR_NETWORK_TIMEOUT: "Hết thời gian chờ. Kiểm tra mạng và thử lại.",
   ERR_ACCESS_DENIED:
     "Máy chủ từ chối (HTTP 401/403). Nguồn này cần phiên truy cập của trang nên tiện ích không tải được. Hãy dùng chức năng tải của nhà cung cấp.",
@@ -17,7 +48,7 @@ const messages = {
   ERR_STORAGE_FAILED:
     "Không truy cập được bộ nhớ. Xóa danh sách cũ rồi thử lại.",
   ERR_COMPANION_UPDATE:
-    "Companion đang dùng là bản cũ. Hãy thay thư mục Windows bằng bản trong gói Full 1.7.0.",
+    "Companion đang dùng là bản cũ. Hãy thay thư mục Windows bằng bản trong gói Full 1.7.1.",
   ERR_COMPANION_DISCONNECTED:
     "Chưa kết nối Companion. Mở Companion.exe và đăng ký ID tiện ích.",
   ERR_INVALID_MEDIA_URL: "Nguồn không còn hợp lệ. Quét lại tab đang phát.",
@@ -42,7 +73,9 @@ const labels = {
   queued: "Đang chờ",
   analyzing: "Đang phân tích",
   downloading: "Đang tải",
+  verifying: "Đang kiểm tra dữ liệu",
   merging: "Đang ghép",
+  verifying_output: "Đang kiểm tra MP4",
   completed: "Đã tải xong",
   failed: "Thất bại",
   cancelled: "Đã hủy",
@@ -52,21 +85,31 @@ const edges = {
   queued: ["analyzing", "downloading", "external", "cancelled", "failed"],
   analyzing: [
     "downloading",
+    "verifying",
     "merging",
     "failed",
     "cancelled",
     "completed",
     "external",
   ],
-  downloading: ["merging", "completed", "failed", "cancelled"],
-  merging: ["completed", "failed", "cancelled"],
+  downloading: ["verifying", "merging", "completed", "failed", "cancelled"],
+  verifying: ["merging", "failed", "cancelled"],
+  merging: ["verifying_output", "completed", "failed", "cancelled"],
+  verifying_output: ["completed", "failed", "cancelled"],
   failed: ["queued"],
   cancelled: ["queued"],
   completed: ["queued"],
   external: ["queued"],
 };
 const active = (s) =>
-  ["queued", "analyzing", "downloading", "merging"].includes(s);
+  [
+    "queued",
+    "analyzing",
+    "downloading",
+    "verifying",
+    "merging",
+    "verifying_output",
+  ].includes(s);
 function transition(job, state, props = {}) {
   if (job.state !== state && !edges[job.state]?.includes(state))
     throw Error("ERR_DOWNLOAD_FAILED");

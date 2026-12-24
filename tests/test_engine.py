@@ -1,4 +1,4 @@
-import io,os,socket,sys,struct,json,tempfile,threading,subprocess,unittest,time
+import io,os,shutil,socket,sys,struct,json,tempfile,threading,subprocess,unittest,time
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch,MagicMock
@@ -83,6 +83,7 @@ class Tests(unittest.TestCase):
                 pass
         server=ThreadingHTTPServer(('127.0.0.1',0),Handler)
         server.daemon_threads=True
+        server.handle_error=lambda *a:None  # Clients hang up on purpose in some tests.
         threading.Thread(target=server.serve_forever,daemon=True).start()
         self.addCleanup(server.server_close);self.addCleanup(server.shutdown)
         port=server.server_address[1]
@@ -282,6 +283,142 @@ class Tests(unittest.TestCase):
             with self.assertRaisesRegex(e.Problem,'đang được tải'):
                 e.Part(d,[['https://example.org/a.ts']])
             part.discard();self.assertFalse(part.folder.exists())
+
+    def attempt(self,job,out,**extra):
+        """Run save() and return (path or None, failure, last steps by name)."""
+        steps={};order=[]
+        def step(event):
+            json.dumps(event);order.append((event['step'],event['status']));steps[event['step']]=event
+        try:
+            return e.save(job,out,lambda *a:None,lambda:False,steps=step,**extra),None,steps
+        except Exception as error:
+            self.assertEqual(order[-1][1],'failed')
+            for text in ('SECRET','example.org','http'):
+                self.assertNotIn(text,json.dumps([error.failure,steps]))
+            return None,error.failure,steps
+
+    def test_pipeline(self):
+        with tempfile.TemporaryDirectory() as folder:
+            d=Path(folder);out=d/'out';out.mkdir();name=self.make_hls(d,audio=True,seconds=3)
+            self.media_server(d)
+            q=[]
+            path,_,steps=self.attempt(self.job(name),out/'full.mp4',quality=q.append)
+            self.assertEqual(list(steps),['classify','parse','video','audio','download','inputs','mux','output'])
+            self.assertEqual({s['status'] for s in steps.values()},{'ok'})
+            self.assertEqual((steps['classify']['kind'],steps['audio']['mode']),('master','separate'))
+            self.assertEqual({k:steps['output'][k] for k in ('container','videoCodec','audioCodec','height','streams')},
+                             dict(container='mp4',videoCodec='h264',audioCodec='aac',height=90,streams=2))
+            # A media playlist with only video, then one with only audio.
+            path,_,steps=self.attempt(self.job('v.m3u8'),out/'video.mp4',quality=q.append)
+            self.assertEqual((steps['classify']['kind'],q[-1]['audio']),('media',False));self.assertTrue(path.is_file())
+            (out/'sound.m4a').write_bytes(b'keep')
+            path,_,steps=self.attempt(self.job('a.m3u8'),out/'sound.mp4',quality=q.append)
+            self.assertEqual((path.name,q[-1]['audioMode'],steps['output']['container']),('sound (1).m4a','only','m4a'))
+            self.assertEqual((out/'sound.m4a').read_bytes(),b'keep')
+            info=json.loads(subprocess.check_output(['ffprobe','-v','error','-show_entries','stream=codec_type','-of','json',str(path)]))
+            self.assertEqual([s['codec_type'] for s in info['streams']],['audio'])
+            # Real defect in 1.6.0: these bytes inside clear H.264 data stopped the video track only.
+            subprocess.run(['ffmpeg','-loglevel','error','-i',str(d/'v.m3u8'),'-c','copy','-bsf:v','h264_metadata=sei_user_data=086f3693-b7b3-4f2c-9653-21492feee5b8+encv','-f','hls','-hls_time','1',str(d/'e.m3u8')],check=True)
+            self.assertIn(b'encv',(d/'e0.ts').read_bytes())
+            (d/'e_master.m3u8').write_text((d/name).read_text().replace('v.m3u8','e.m3u8'))
+            self.assertTrue(self.attempt(self.job('e_master.m3u8'),out/'clear.mp4')[0].is_file())
+
+    def test_failures(self):
+        with tempfile.TemporaryDirectory() as folder:
+            d=Path(folder);out=d/'out';out.mkdir();name=self.make_hls(d,audio=True,seconds=3)
+            rule={}
+            def before(h,name):
+                if name not in rule:
+                    return False
+                status,body=rule[name]
+                h.send_response(status);h.send_header('Content-Length',str(len(body)));h.end_headers();h.wfile.write(body)
+                return True
+            self.media_server(d,before)
+            def fail(job=None,**rules):
+                rule.clear();rule.update({k.replace('_','.'):v for k,v in rules.items()})
+                path,failure,_=self.attempt(job or self.job(name),out/'x.mp4')
+                self.assertIsNone(path);self.assertFalse((out/'x.mp4').exists())
+                return failure
+            old=dict(self.job(name));old['url']='http://example.org/expire/1500000000/m.m3u8?token=SECRET'
+            new=dict(old,url=f'http://example.org/m.m3u8?Expires={int(time.time())+900}&token=SECRET')
+            deny=(403,b'')
+            cases=[
+                (fail(m_m3u8=(404,b'')),dict(code='ERR_MANIFEST_FETCH',stage='playlist',status=404)),
+                (fail(m_m3u8=(200,b'<html>')),dict(code='ERR_MANIFEST_PARSE',stage='playlist')),
+                (fail(m_m3u8=(302,b'')),dict(code='ERR_REDIRECT_BLOCKED',stage='playlist',status=302)),
+                (fail(m_m3u8=deny),dict(code='ERR_ACCESS_DENIED',stage='playlist',status=403)),
+                (fail(new,m_m3u8=deny),dict(code='ERR_ACCESS_DENIED',stage='playlist',status=403)),
+                (fail(old,m_m3u8=deny),dict(code='ERR_URL_EXPIRED',stage='playlist',status=403)),
+                (fail(dict(self.job(name),quality='9')),dict(code='ERR_RENDITION_NOT_FOUND',stage='playlist')),
+                (fail(m_m3u8=(200,(d/name).read_bytes().replace(b'GROUP-ID="a"',b'GROUP-ID="b"'))),dict(code='ERR_RENDITION_NOT_FOUND',stage='playlist',track='audio')),
+                (fail(v_m3u8=(200,(d/name).read_bytes())),dict(code='ERR_UNSUPPORTED_FORMAT',stage='playlist',reason='nested_master')),
+                (fail(v_m3u8=(200,b'#EXTM3U\n#EXT-X-DISCONTINUITY\nv0.ts\n#EXT-X-ENDLIST')),dict(code='ERR_UNSUPPORTED_FORMAT',stage='playlist',reason='discontinuity')),
+                (fail(v1_ts=(404,b'')),dict(code='ERR_VIDEO_DOWNLOAD',stage='segment',status=404,track='video',part=2)),
+                (fail(a1_ts=(404,b'')),dict(code='ERR_AUDIO_DOWNLOAD',stage='segment',status=404,track='audio',part=2)),
+                (fail(v1_ts=(503,b'')),dict(code='ERR_VIDEO_DOWNLOAD',stage='segment',reason='network',track='video',part=2)),
+                (fail(v0_ts=(200,b'#EXTM3U\n')),dict(code='ERR_VIDEO_DOWNLOAD',stage='segment',reason='not_media',track='video',part=1)),
+            ]
+            for got,want in cases:
+                self.assertEqual(got,want)
+            shutil.rmtree(out);out.mkdir()
+            # Swapped tracks and unreadable data are found before the merge.
+            sound=(d/'a.m3u8').read_bytes()
+            self.assertEqual(fail(v_m3u8=(200,sound)),dict(code='ERR_VIDEO_DOWNLOAD',stage='inputs',reason='no_video',track='video'))
+            junk={k:(200,b'x'*5000) for k in ('a0_ts','a1_ts','a2_ts')}
+            got=fail(**junk);self.assertEqual((got['code'],got['stage'],got['track']),('ERR_AUDIO_DOWNLOAD','inputs','audio'));self.assertNotEqual(got['exit'],0)
+            real=e.inspect
+            for i,code in enumerate(('ERR_VIDEO_DOWNLOAD','ERR_AUDIO_DOWNLOAD')):
+                def vanish(streams,part,cancel):
+                    part.path(i).unlink();return real(streams,part,cancel)
+                with patch.object(e,'inspect',vanish):
+                    got=fail()
+                self.assertEqual((got['code'],got['reason']),(code,'file_missing'))
+            self.assertEqual(list(out.iterdir()),[])
+
+    def test_output_checks(self):
+        with tempfile.TemporaryDirectory() as folder:
+            d=Path(folder);out=d/'out';out.mkdir();name=self.make_hls(d,audio=True,seconds=2);self.media_server(d)
+            real=e.run
+            def mux(change):
+                def run(args,cancel,*code):
+                    if '-map' not in args:
+                        return real(args,cancel,*code)
+                    return change(args,cancel,*code)
+                with patch.object(e,'run',run):
+                    path,failure,steps=self.attempt(self.job(name),out/'x.mp4')
+                self.assertIsNone(path);self.assertEqual(list(out.iterdir()),[])
+                return failure
+            broken=mux(lambda args,*rest:real(args[:-1]+['-bsf:a','missing_filter',args[-1]],*rest))
+            self.assertEqual((broken['code'],broken['stage']),('ERR_MUX_FAILED','merge'));self.assertNotEqual(broken['exit'],0)
+            self.assertEqual(mux(lambda *a:b'')['code'],'ERR_OUTPUT_NOT_FOUND')
+            self.assertEqual(mux(lambda args,*a:Path(args[-1]).write_bytes(b'x'*999))['code'],'ERR_OUTPUT_INVALID')
+            self.assertEqual(mux(lambda args,*rest:real([*args[:-1],'-an',args[-1]],*rest))['code'],'ERR_OUTPUT_AUDIO_MISSING')
+            self.assertEqual(mux(lambda args,*rest:real([*args[:-1],'-vn',args[-1]],*rest))['reason'],'no_video')
+            with patch.object(e.shutil,'disk_usage',return_value=MagicMock(free=1)):
+                self.assertEqual(self.attempt(self.job(name),out/'x.mp4')[1]['code'],'ERR_DISK_FULL')
+            with patch.dict(e.MP4,video={'hevc'}):
+                self.assertEqual(self.attempt(self.job(name),out/'x.mp4')[1],dict(code='ERR_CONTAINER_UNSUPPORTED',stage='inputs',track='video',codec='h264'))
+
+    def test_failure_message(self):
+        app=QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as folder:
+            d=Path(folder);out=d/'out';out.mkdir();name=self.make_hls(d,audio=True,seconds=2);(d/'v1.ts').unlink()
+            def gone(h,name):
+                if (d/name).exists():
+                    return False
+                h.send_response(404);h.send_header('Content-Length','0');h.end_headers();return True
+            self.media_server(d,gone)
+            pipe=io.BytesIO();w=main.Window(dict(self.job(name),title='T'),pipe)
+            w.begin(out/'T.mp4')
+            self.assertTrue(w.task.wait(20000))
+            for _ in range(9):app.processEvents()
+            data=pipe.getvalue();sent=[]
+            while data:
+                n=struct.unpack('<I',data[:4])[0];sent.append(json.loads(data[4:4+n]));data=data[4+n:]
+            last=[m for m in sent if m.get('state')][-1]
+            self.assertEqual((last['state'],last['error']['code'],last['error']['status']),('failed','ERR_VIDEO_DOWNLOAD',404))
+            self.assertIn(dict(step='download',status='failed',code='ERR_VIDEO_DOWNLOAD'),[m.get('step') for m in sent])
+            self.assertNotIn('SECRET',str(sent));w.close()
 
     def test_drift(self):
         s=lambda start,length:dict(start_time=str(start),duration=str(length))

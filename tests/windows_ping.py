@@ -3,7 +3,7 @@ import json, struct, subprocess, tempfile, zipfile
 from pathlib import Path
 
 with tempfile.TemporaryDirectory() as d:
-    with zipfile.ZipFile('release/VideoStreamDownloader-1.7.0-Full-Win64.zip') as z:
+    with zipfile.ZipFile('release/VideoStreamDownloader-1.7.1-Full-Win64.zip') as z:
         z.extractall(d)
     path=Path(d)/'Windows'
     origin='chrome-extension://'+'a'*32+'/'

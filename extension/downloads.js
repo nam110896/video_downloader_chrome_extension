@@ -4,14 +4,60 @@ const ports = new Map(),
 async function jobFor(key) {
   return (await S.get(key))[key];
 }
+const newTask = () => ({ task: crypto.randomUUID(), steps: [] });
+function step(key, name, status, meta) {
+  return serialize(async () => {
+    const job = await jobFor(key);
+    if (job) await S.set({ [key]: addStep(job, name, status, meta) });
+  });
+}
+// Values come from native messaging. Older Companions send no details.
+function companionFailure(v) {
+  const f = safeFields(v);
+  return { ...f, code: f.code || "ERR_DOWNLOAD_FAILED" };
+}
+function trackStates(v, old, state, failed) {
+  if (Array.isArray(v?.tracks)) {
+    const names = v.tracks.length > 1 ? ["video", "audio"] : ["media"];
+    old = {};
+    for (const [i, name] of names.entries()) {
+      const [done, total] = v.tracks[i] || [];
+      if (whole(done, 30001) && whole(total, 30001))
+        old[name] = {
+          done,
+          total,
+          state: done >= total ? "downloaded" : "downloading",
+        };
+    }
+  }
+  if (!old || active(state)) {
+    // Progress is throttled, so the last count can be missing here.
+    if (old && state !== "downloading")
+      for (const t of Object.values(old))
+        Object.assign(t, { done: t.total, state: "downloaded" });
+    return old || null;
+  }
+  if (state === "completed") return old;
+  if (old.media) failed = "media";
+  for (const [name, t] of Object.entries(old))
+    if (state === "failed" && name === failed) t.state = "failed";
+    else if (t.state === "downloading") t.state = "stopped";
+  return old;
+}
 function update(key, state, props = {}) {
   return serialize(async () => {
     const old = await jobFor(key);
     if (!old && state !== "queued") return;
     const job =
       state === "queued"
-        ? { state, updated: Date.now(), ...props }
-        : transition(old, state, props);
+        ? { ...newTask(), state, updated: Date.now(), ...props }
+        : closeSteps(
+            transition(
+              old,
+              state,
+              typeof props === "function" ? props(old) : props,
+            ),
+          );
     await S.set({ [key]: job });
   });
 }
@@ -33,12 +79,20 @@ async function syncDownload(key, job) {
     const current = await jobFor(key);
     if (current?.downloadId !== job.downloadId || !active(current.state))
       return;
-    await S.set({
-      [key]: transition(current, state, {
-        size: d?.fileSize || 0,
-        error: state === "failed" ? "ERR_DOWNLOAD_FAILED" : null,
-      }),
+    const failure = state === "failed" ? chromeFailure(d) : null;
+    let next = transition(current, state, {
+      size: d?.fileSize || 0,
+      error: failure?.code || null,
+      failure,
     });
+    const status = ok ? "ok" : state;
+    const meta = failure || { bytes: d?.fileSize };
+    if (d?.state === "complete") {
+      next = addStep(next, "download", "ok", {});
+      next = addStep(next, "downloaded", "ok", { bytes: d.fileSize });
+      next = addStep(next, "output", status, meta);
+    } else next = addStep(next, "download", status, meta);
+    await S.set({ [key]: next });
   });
 }
 async function refreshJobs(id) {
@@ -111,6 +165,19 @@ function sendNative(key, x, quality, tab, title, options) {
         } else resolve();
         return;
       }
+      if (r?.step) {
+        const { step: name, status } = r.step;
+        // The engine has one download step. Reports show its start and its end.
+        step(key, name, status, r.step)
+          .then(
+            () =>
+              name === "download" &&
+              status === "ok" &&
+              step(key, "downloaded", "ok", r.step),
+          )
+          .catch(() => warn("ERR_STORAGE_FAILED"));
+        return;
+      }
       if (r?.mediaQuality) {
         const q = r.mediaQuality;
         if (["advertised", "verified"].includes(q.phase)) {
@@ -131,9 +198,12 @@ function sendNative(key, x, quality, tab, title, options) {
                       Number.isFinite(q.drift) && q.drift > 0
                         ? Math.min(q.drift, 86400)
                         : 0,
-                    audioMode: ["separate", "unknown", "single"].includes(
-                      q.audioMode,
-                    )
+                    audioMode: [
+                      "separate",
+                      "unknown",
+                      "single",
+                      "only",
+                    ].includes(q.audioMode)
                       ? q.audioMode
                       : "unknown",
                   },
@@ -172,11 +242,14 @@ function sendNative(key, x, quality, tab, title, options) {
               ? "cancelled"
               : "unknown",
         );
-      update(key, r.state, {
+      const failure = r.state === "failed" ? companionFailure(r.error) : null;
+      update(key, r.state, (job) => ({
         progress: Math.min(100, Math.max(0, Number(r.progress) || 0)),
         stats: r.state === "downloading" ? turboStats(r.stats) : null,
-        error: r.state === "failed" ? "ERR_DOWNLOAD_FAILED" : null,
-      }).catch(() => warn("ERR_STORAGE_FAILED"));
+        tracks: trackStates(r.stats, job.tracks, r.state, failure?.track),
+        error: failure?.code || null,
+        failure,
+      })).catch(() => warn("ERR_STORAGE_FAILED"));
     });
     port.onDisconnect.addListener(() => {
       void chrome.runtime.lastError;
@@ -239,14 +312,18 @@ async function start(x, m) {
       format: m.srt ? "srt" : x.type,
       quality: m.quality,
     });
+    await step(key, "detected", "ok", { kind: x.type });
+    await step(key, "backend", "ok", {
+      backend: stream(x) ? "companion" : "chrome",
+    });
     await update(key, "analyzing");
     if (stream(x)) {
+      if (x.analysis?.blocked) throw Error("ERR_UNSUPPORTED_FORMAT");
       if (
-        x.analysis?.blocked ||
-        (m.quality !== "auto" &&
-          !x.analysis?.variants.some((v) => v.id === m.quality && !v.disabled))
+        m.quality !== "auto" &&
+        !x.analysis?.variants.some((v) => v.id === m.quality && !v.disabled)
       )
-        throw Error("ERR_UNSUPPORTED_FORMAT");
+        throw Error("ERR_RENDITION_NOT_FOUND");
       const { threads, nameQuality } = await L.get({
         threads: 8,
         nameQuality: false,
@@ -270,6 +347,7 @@ async function start(x, m) {
       )
     )
       throw Error("ERR_BUSY");
+    await step(key, "download", "started", {});
     const downloadId = await chrome.downloads.download({
       url,
       filename:
@@ -326,7 +404,8 @@ async function analyze(x, tab, parsed) {
     !Array.isArray(result.variants) ||
     !Array.isArray(result.tracks) ||
     !Array.isArray(result.children) ||
-    JSON.stringify(result).length > 131072
+    // Child addresses are hashed, not stored, so they do not count here.
+    JSON.stringify({ ...result, children: [] }).length > 131072
   )
     throw Error("ERR_UNSUPPORTED_FORMAT");
   const { children, ...analysis } = result;

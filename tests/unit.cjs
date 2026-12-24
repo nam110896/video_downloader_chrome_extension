@@ -225,6 +225,99 @@ function boot() {
   assert.equal(data["job:" + master.id].mediaQuality.height, 1080);
   assert.equal(data["job:" + master.id].state, "completed");
   assert.equal(data["job:" + master.id].stats, null);
+  // Structured Companion failure: only allowlisted fields survive.
+  const job = () => data["job:" + master.id];
+  const native = async (quality = "auto") => {
+    assert((await msg("download", master.id, { quality, title: movie })).ok);
+  };
+  await native();
+  for (const [step, status, extra] of [
+    ["classify", "started"],
+    ["classify", "ok", { kind: "master" }],
+    ["video", "ok", { height: 1080, url: "https://SECRET.example/x" }],
+    ["download", "started", { parts: 20 }],
+  ])
+    nativeHandler({ step: { step, status, ...extra } });
+  nativeHandler({
+    state: "downloading",
+    progress: 40,
+    stats: { speed: 1, done: 14, total: 20, threads: 8, tracks: [[4, 10], [10, 10]] },
+  });
+  await vm.runInContext("queue", ctx);
+  assert.equal(job().tracks.video.state, "downloading");
+  assert.equal(job().tracks.audio.state, "downloaded");
+  nativeHandler({ step: { step: "download", status: "failed", code: "ERR_VIDEO_DOWNLOAD" } });
+  nativeHandler({
+    state: "failed",
+    error: {
+      code: "ERR_VIDEO_DOWNLOAD",
+      stage: "segment",
+      track: "video",
+      status: 404,
+      part: 5,
+      reason: "https://SECRET.example/?token=SECRET",
+      url: "https://SECRET.example",
+    },
+  });
+  nativeDisconnect();
+  await vm.runInContext("queue", ctx);
+  assert.equal(job().error, "ERR_VIDEO_DOWNLOAD");
+  assert.deepEqual(JSON.parse(JSON.stringify(job().failure)), {
+    track: "video",
+    stage: "segment",
+    code: "ERR_VIDEO_DOWNLOAD",
+    status: 404,
+    part: 5,
+  });
+  assert.equal(job().tracks.video.state, "failed");
+  assert.equal(job().tracks.audio.state, "downloaded");
+  const exported = (await msg("diagnose")).data.tasks[0];
+  assert.equal(exported.backend, "companion");
+  assert.equal(exported.protocol, "hls");
+  assert.deepEqual(
+    [...exported.steps].map((s) => [s.stage, s.name, s.status]),
+    [
+      [1, "detected", "ok"],
+      [2, "classify", "ok"],
+      [4, "video", "ok"],
+      [6, "backend", "ok"],
+      [7, "download", "failed"],
+    ],
+  );
+  assert(!JSON.stringify([exported, job()]).includes("SECRET"));
+  // The Companion disappears in the middle of a merge.
+  await native();
+  nativeHandler({ step: { step: "mux", status: "started" } });
+  for (const state of ["downloading", "verifying", "merging"])
+    nativeHandler({ state, progress: 96 });
+  await vm.runInContext("queue", ctx);
+  assert.equal(job().state, "merging");
+  nativeDisconnect();
+  await vm.runInContext("queue", ctx);
+  assert.equal(job().error, "ERR_COMPANION_DISCONNECTED");
+  assert.equal(job().steps.at(-1).status, "failed");
+  assert.equal(
+    (await msg("diagnose")).data.tasks[0].companion,
+    "disconnected",
+  );
+  // A Companion without details keeps the general code.
+  await native();
+  nativeHandler({ state: "failed" });
+  nativeDisconnect();
+  await vm.runInContext("queue", ctx);
+  assert.equal(job().error, "ERR_DOWNLOAD_FAILED");
+  const sent = nativeMessages.length;
+  assert.equal(
+    (await msg("download", master.id, { quality: "7" })).error,
+    "ERR_RENDITION_NOT_FOUND",
+  );
+  assert.equal(nativeMessages.length, sent);
+  await native();
+  for (const state of ["verifying", "merging", "verifying_output", "completed"])
+    nativeHandler({ state, progress: 98 });
+  nativeDisconnect();
+  await vm.runInContext("queue", ctx);
+  assert.equal(job().state, "completed");
   // Companion 1.6 closes without a reply because it does not know the new fields.
   const connect = chrome.runtime.connectNative;
   chrome.runtime.connectNative = () => {
@@ -275,6 +368,24 @@ function boot() {
   Object.assign(download, { state: "complete", exists: true, fileSize: 0 });
   await msg("sync");
   assert.equal(data["job:" + id].state, "failed");
+  assert.equal(data["job:" + id].error, "ERR_OUTPUT_INVALID");
+  for (const [end, code] of [
+    [{ state: "interrupted", error: "NETWORK_FAILED", bytesReceived: 7, totalBytes: 90 }, "ERR_CHROME_DOWNLOAD_INTERRUPTED"],
+    [{ state: "interrupted", error: "SERVER_FORBIDDEN" }, "ERR_ACCESS_DENIED"],
+    [{ state: "interrupted", error: "FILE_NO_SPACE" }, "ERR_DISK_FULL"],
+    [{ state: "interrupted", error: "SECRET" }, "ERR_CHROME_DOWNLOAD_INTERRUPTED"],
+    [{ state: "complete", exists: false, fileSize: 9 }, "ERR_OUTPUT_NOT_FOUND"],
+  ]) {
+    await msg("download", id);
+    Object.assign(download, end);
+    await msg("sync");
+    const j = data["job:" + id];
+    assert.deepEqual([j.state, j.error], ["failed", code]);
+    assert.equal(
+      j.failure.chrome,
+      end.error === "SECRET" ? undefined : end.error,
+    );
+  }
   await msg("download", id);
   Object.assign(download, { state: "complete", exists: true, fileSize: 50 });
   changed({ id: 23, state: { current: "complete" } });
@@ -401,6 +512,15 @@ const hls = (tag) =>
   c.parseMedia("hls", "#EXTM3U\n" + tag + "\n#EXTINF:1,\na.ts\n#EXT-X-ENDLIST")
     .blocked;
 assert.equal(hls("#EXT-X-DISCONTINUITY-SEQUENCE:0"), "");
+assert.deepEqual(
+  [
+    ...c.parseMedia(
+      "hls",
+      '#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="Tiếng Việt, 2.0",URI="https://x.example.org/expire,ip/a.m3u8"\n#EXT-X-STREAM-INF:CODECS="avc1.640028,mp4a.40.2",RESOLUTION=1920x1080,AUDIO="a"\nv.m3u8',
+    ).children,
+  ],
+  ["https://x.example.org/expire,ip/a.m3u8", "v.m3u8"],
+);
 for (const tag of [
   "DISCONTINUITY",
   "BYTERANGE:10@0",

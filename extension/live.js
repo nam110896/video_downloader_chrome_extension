@@ -287,6 +287,7 @@ const Live = (() => {
         "playlist",
         "format",
         "segment",
+        "inputs",
         "merge",
         "download",
         "connection",

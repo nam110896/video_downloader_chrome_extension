@@ -1,7 +1,7 @@
 import json, os, re, struct, sys, threading, time, unicodedata
 from pathlib import Path
 from urllib.parse import urlsplit
-from engine import convert_recording, save, Problem, tool
+from engine import convert_recording, save, Problem, tool, vacant
 from PySide6.QtCore import QThread, Signal, QSettings, Qt, QStandardPaths, QTimer
 from PySide6.QtWidgets import (QApplication,QFileDialog,QInputDialog,QLabel,
                                QMessageBox,QProgressBar,QPushButton,QVBoxLayout,QWidget)
@@ -90,18 +90,19 @@ def auto_destination(title,folder=None,suffix=''):
         raise Problem('Không xác định được thư mục Downloads')
     folder=Path(location)
     folder.mkdir(parents=True,exist_ok=True)
-    stem=safe_title(title)+suffix
-    for i in range(10000):
-        dest=folder/(stem+(f' ({i})' if i else '')+'.mp4')
-        if not dest.exists() and not dest.is_symlink():
-            return dest
-    raise Problem('Quá nhiều tệp trùng tên')
+    return vacant(folder/(safe_title(title)+suffix+'.mp4'))
+
+# Task states that the engine announces through its progress text.
+PHASES={'Đang phân tích':'analyzing','Đang kiểm tra dữ liệu':'verifying','Đang ghép MP4':'merging','Đang kiểm tra MP4':'verifying_output'}
+UNKNOWN=dict(code='ERR_FILE_WRITE',stage='download')
 
 class Task(QThread):
     stats=None
     progress=Signal(int,str)
     diagnostic=Signal(dict)
     quality=Signal(dict)
+    step=Signal(dict)
+    failure=None
     def __init__(self,parent=None):
         super().__init__(parent)
         self.paused=threading.Event()
@@ -115,16 +116,17 @@ class Task(QThread):
         return auto_destination(self.job['title'],self.dest.parent,f' {height}p' if height else '')
 
     def run(self):
-        self.result='Hoàn tất'
+        self.result='Hoàn tất';self.failure=None
         try:
             if self.job["type"]=="webm":
                 convert_recording(self.job["source"],self.dest,self.progress.emit,self.isInterruptionRequested)
             else:
                 rename=self.with_quality if 'title' in self.job and self.job.get('naming')=='quality' else None
-                self.dest=save(self.job,self.dest,self.report,self.isInterruptionRequested,self.diagnostic.emit,self.quality.emit,self.paused.is_set,rename)
+                self.dest=save(self.job,self.dest,self.report,self.isInterruptionRequested,self.diagnostic.emit,self.quality.emit,self.paused.is_set,rename,self.step.emit)
         except Problem as e:
-            self.result=str(e)
-        except Exception:
+            self.result=str(e);self.failure=getattr(e,'failure',None)
+        except Exception as e:
+            self.failure=getattr(e,'failure',None)
             self.result='Lỗi nguồn hoặc ghi tệp. Hãy kiểm tra quyền ghi và phát lại video.'
 
 class Window(QWidget):
@@ -162,15 +164,20 @@ class Window(QWidget):
         self.task.progress.connect(self.update_status)
         self.task.diagnostic.connect(self.publish_diagnostic)
         self.task.quality.connect(self.publish_quality)
+        self.task.step.connect(lambda event:self.send(step=event))
         self.task.finished.connect(self.finished)
 
     def publish_quality(self,event):
         if event.get('height'):
             self.info.setText(safe_title(self.job['title'])+' • '+str(event['height'])+'p' if self.auto else str(event['height'])+'p')
-        if self.dst is None:return
-        message=json.dumps(dict(mediaQuality=event)).encode()
+        self.send(mediaQuality=event)
+
+    def send(self,**message):
+        if self.dst is None:
+            return
+        data=json.dumps(message).encode()
         try:
-            self.dst.write(struct.pack('<I',len(message))+message)
+            self.dst.write(struct.pack('<I',len(data))+data)
             self.dst.flush()
         except (OSError,ValueError):
             self.dst=None
@@ -180,25 +187,18 @@ class Window(QWidget):
             self.begin(auto_destination(self.job['title']))
         except (OSError,Problem):
             self.publish_diagnostic(dict(stage='download',status=0,code='storage'))
-            self.publish('failed')
+            self.publish('failed',error=UNKNOWN)
             self.close()
 
     def publish_diagnostic(self,event):
-        if self.dst is None:
-            return
-        message=json.dumps(dict(diagnostic=event)).encode()
-        try:
-            self.dst.write(struct.pack('<I',len(message))+message)
-            self.dst.flush()
-        except (OSError,ValueError):
-            self.dst=None
+        self.send(diagnostic=event)
 
     def toggle(self):
         resting=not self.task.paused.is_set()
         self.task.paused.set() if resting else self.task.paused.clear()
         self.hold.setText('Tiếp tục' if resting else 'Tạm dừng')
 
-    def publish(self,state,p=0,stats=None):
+    def publish(self,state,p=0,stats=None,error=None):
         if self.dst is None:
             return
         now=time.monotonic()
@@ -206,20 +206,14 @@ class Window(QWidget):
             return
         self.last_sent=state
         self.last_time=now
-        message=json.dumps(dict(state=state,progress=p,**({'stats':stats} if stats else {}))).encode()
-        try:
-            self.dst.write(struct.pack('<I',len(message))+message)
-            self.dst.flush()
-        except (OSError,ValueError):
-            self.dst=None
+        self.send(state=state,progress=p,**({'stats':stats} if stats else {}),**({'error':error} if error else {}))
 
     def update_status(self,p,t):
         self.bar.setValue(p);self.label.setText(t)
-        if t=='Đang phân tích':
-            self.publish('analyzing')
-        elif p<100:
-            self.hold.setEnabled(p<95 and self.task.isRunning())
-            self.publish('merging' if p>=96 else 'downloading',p,self.task.stats)
+        if p<100:
+            state=PHASES.get(t,'merging' if p>=96 else 'downloading')
+            self.hold.setEnabled(state=='downloading' and p<95 and self.task.isRunning())
+            self.publish(state,p,self.task.stats if state=='downloading' else None)
 
     def click(self):
         if self.task.isRunning():
@@ -248,7 +242,10 @@ class Window(QWidget):
         if result=='Hoàn tất':
             self.publish('completed',100)
         else:
-            self.publish('cancelled' if result=='Đã hủy' else 'failed')
+            if result=='Đã hủy':
+                self.publish('cancelled')
+            else:
+                self.publish('failed',error=self.task.failure or UNKNOWN)
         self.label.setText(result+' • Đóng cửa sổ để tải nguồn khác.')
         self.label.setWordWrap(True)
         self.button.setEnabled(True)

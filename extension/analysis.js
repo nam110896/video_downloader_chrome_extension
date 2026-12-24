@@ -19,8 +19,11 @@ function parseMedia(type, text) {
     if (/^#EXT-X-(SESSION-)?KEY:(?!METHOD=NONE(?:,|$))/im.test(text))
       throw Error("Luồng được bảo vệ hoặc mã hóa");
     for (const line of text.split(/\r?\n/)) {
-      const attr = (k) =>
-        line.match(new RegExp("(?:[:,])" + k + '="?(.*?)"?(?:,|$)'))?.[1];
+      // A quoted value may contain commas, for example in a URI.
+      const attr = (k) => {
+        const m = line.match(new RegExp("[:,]" + k + '=(?:"([^"]*)"|([^,]*))'));
+        return m?.[1] || m?.[2];
+      };
       if (line.startsWith("#EXT-X-STREAM-INF:")) {
         const [w, h] = (attr("RESOLUTION") || "").split("x").map(Number);
         const bandwidth =

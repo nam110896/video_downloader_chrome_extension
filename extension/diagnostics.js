@@ -205,6 +205,12 @@ async function diagnostic(m) {
     const test = "check:" + crypto.randomUUID();
     await S.set({ [test]: 1 });
     const result = await S.get([test, "tab" + m.tab]);
+    const items = result["tab" + m.tab]?.items || [];
+    const jobs = await S.get(items.map((x) => "job:" + x.id));
+    out.tasks = items
+      .filter((x) => jobs["job:" + x.id])
+      .slice(-20)
+      .map((x) => taskReport(jobs["job:" + x.id], x.type));
     await S.remove(test);
     out.storage = result[test] === 1;
     const rows = result["tab" + m.tab]?.items || [];

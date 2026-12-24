@@ -1,4 +1,4 @@
-# Video Stream Downloader 1.7.0
+# Video Stream Downloader 1.7.1
 
 Tiện ích Chrome Manifest V3 có giao diện tiếng Việt, giúp tìm video và phụ đề rời trong tab đang phát mà không cần mở F12. Bạn chọn nguồn và bấm tải. Ứng dụng Windows đi kèm có thể ghép các luồng HLS/DASH được hỗ trợ thành MP4.
 
@@ -8,7 +8,7 @@ Tiện ích Chrome Manifest V3 có giao diện tiếng Việt, giúp tìm video 
 - Mở Video Stream Downloader → **Chẩn đoán**. Dashboard tự cập nhật mỗi 2 giây khi mở. Nếu muốn kiểm tra mạng tổng quát, chọn **Đo chi tiết và tải lại**.
 - Nếu chức năng tải lỗi, để nguyên tab và bấm **Xuất TXT** ngay từ popup (hoặc Chẩn đoán → Export Diagnostic Report). File TXT tải xuống qua Chrome, có hướng dẫn cho AI phân biệt lỗi mạng, xác thực, định dạng và ghép.
 - File chứa mã playlist P1/P2, lần xuất hiện, thời gian UTC, exp JWT nếu đọc được, lượt chuyển trang, thay đổi URL, mã HTTP và giai đoạn ứng dụng. Không ghi URL, hostname, cookie, JWT đầy đủ, Referer, tiêu đề trang hay nội dung phản hồi. Giá trị exp chỉ được giải mã từ claim, chưa xác thực chữ ký. URL thay đổi không chứng minh token thay đổi hoặc chỉ dùng một lần.
-- Thống kê là số sự kiện quan sát được (có thể gồm request lặp, audio hoặc quảng cáo). Không quan sát được mọi request cache/DRM/segment không nhận diện được. Không tạo request bổ sung để chẩn đoán. Bản Companion cũ không gửi mã HTTP chi tiết; hãy cập nhật Companion từ bản Full 1.7.0.
+- Thống kê là số sự kiện quan sát được (có thể gồm request lặp, audio hoặc quảng cáo). Không quan sát được mọi request cache/DRM/segment không nhận diện được. Không tạo request bổ sung để chẩn đoán. Bản Companion cũ không gửi mã HTTP chi tiết; hãy cập nhật Companion từ bản Full 1.7.1.
 - Dữ liệu phiên giữ tối đa 12 tab, 80 playlist và 120 sự kiện gần nhất mỗi tab, hết hạn sau 60 phút không hoạt động; đóng tab, bấm Dừng và xóa báo cáo hoặc đóng trình duyệt sẽ xóa dữ liệu. Tự theo dõi tiếp khi có sự kiện media mới. Có thể mất vài sự kiện gần nhất nếu worker bị ngắt trước khi ghi. Không xuất hash hoặc salt dùng nội bộ để đối chiếu URL.
 - Không thay đổi cơ chế xác thực, không lấy token từ API, không tự gửi lại URL và không giải mã nội dung được bảo vệ.
 
@@ -23,6 +23,14 @@ Nếu Companion dừng vì cấu trúc MP4 của segment có dấu hiệu bảo 
 - Cửa sổ Companion thu nhỏ khi tải, tự đóng sau khi hoàn tất hoặc thất bại; hủy qua cửa sổ Companion từ taskbar. Chỉ một tác vụ Companion cùng lúc. Cập nhật cả extension và Companion từ bản Full.
 - Với video MP4 trực tiếp, Chrome lưu vào thư mục tải mặc định. Tắt “Hỏi vị trí lưu từng tệp trước khi tải xuống” trong Chrome Settings → Downloads nếu trình duyệt vẫn hỏi. Không thay đổi quyền hoặc cơ chế xác thực nguồn.
 
+## Khi tải HLS/DASH thất bại (1.7.1)
+
+- Popup hiện mã lỗi, cách xử lý, giai đoạn, track hình hay tiếng, số đoạn, mã HTTP, mã thoát FFmpeg hoặc lý do gián đoạn của Chrome nếu có. `ERR_DOWNLOAD_FAILED` chỉ còn dùng khi không có nguyên nhân cụ thể, ví dụ Companion bản cũ.
+- **Xuất TXT** có mục `tasks` với 11 giai đoạn: phát hiện, phân loại playlist, đọc playlist, chọn video, chọn audio, chọn bộ tải, bắt đầu tải, tải xong, kiểm tra dữ liệu, ghép, kiểm tra tệp. Chỉ gồm trường trong danh sách cho phép, không có URL, hostname, tiêu đề, token hay cookie.
+- Companion dùng FFprobe kiểm tra từng track trước khi ghép và kiểm tra tệp sau khi ghép. Tác vụ chỉ hoàn tất khi tệp có đủ track mong đợi. Không mã hóa lại; nếu codec không lưu được trong MP4, Companion báo `ERR_CONTAINER_UNSUPPORTED`.
+- Playlist chỉ có tiếng được lưu thành M4A.
+- Companion không đi theo chuyển hướng (`ERR_REDIRECT_BLOCKED`) và chưa hỗ trợ `EXT-X-DISCONTINUITY`. `ERR_URL_EXPIRED` chỉ xuất hiện khi máy chủ từ chối và chính địa chỉ ghi thời hạn đã qua.
+
 ## Turbo Download (1.7.0)
 
 - Companion tải nhiều đoạn HLS/DASH cùng lúc. Mở **Cài đặt** → **Số luồng tải HLS/DASH** để chọn 4, 8 hoặc 16. Mặc định là 8. Track video và audio riêng được tải đồng thời. Số luồng chỉ áp dụng cho HLS/DASH. Tệp MP4 trực tiếp vẫn do Chrome tải.
@@ -35,16 +43,16 @@ Nếu Companion dừng vì cấu trúc MP4 của segment có dấu hiệu bảo 
 
 ## Chọn bản tải
 
-Chọn một gói 1.7.0. Nếu đang dùng bản cũ, đóng Companion, sao lưu thư mục cũ, thay cả hai thư mục `extension` và `Windows` tại đường dẫn cũ rồi nhấn **Tải lại** ở `chrome://extensions/`. Nếu đổi đường dẫn hoặc ID, hãy đăng ký lại Companion.
+Chọn một gói 1.7.1. Nếu đang dùng bản cũ, đóng Companion, sao lưu thư mục cũ, thay cả hai thư mục `extension` và `Windows` tại đường dẫn cũ rồi nhấn **Tải lại** ở `chrome://extensions/`. Nếu đổi đường dẫn hoặc ID, hãy đăng ký lại Companion.
 
 | Gói | Khi nào nên dùng |
 | --- | --- |
-| `VideoStreamDownloader-1.7.0-Chrome.zip` | Tải video trực tiếp, lưu VTT/SRT, xem chất lượng HLS/DASH trên Chrome. |
-| `VideoStreamDownloader-1.7.0-Full-Win64.zip` | Windows 10/11 x64. Có cả tiện ích và Companion để tải và ghép luồng HLS/DASH thành MP4. |
+| `VideoStreamDownloader-1.7.1-Chrome.zip` | Tải video trực tiếp, lưu VTT/SRT, xem chất lượng HLS/DASH trên Chrome. |
+| `VideoStreamDownloader-1.7.1-Full-Win64.zip` | Windows 10/11 x64. Có cả tiện ích và Companion để tải và ghép luồng HLS/DASH thành MP4. |
 
 Các liên kết **Source code** do GitHub tạo chỉ chứa mã nguồn. Nếu clone repo, bạn có thể nạp ngay thư mục `extension`. Phần Windows cần bản Full hoặc tự đóng gói theo hướng dẫn cuối trang.
 
-> Chỉ dùng với nội dung bạn được phép lưu. Phiên bản 1.7.0 chưa ký số và chưa kiểm thử toàn bộ trên Windows thật. Không hỗ trợ DRM hoặc truyền hình trực tiếp.
+> Chỉ dùng với nội dung bạn được phép lưu. Phiên bản 1.7.1 chưa ký số và chưa kiểm thử toàn bộ trên Windows thật. Không hỗ trợ DRM hoặc truyền hình trực tiếp.
 
 ## VIDEO RECORDER
 
@@ -79,7 +87,7 @@ Quyền tabCapture thu tab bạn đã chọn. offscreen giữ luồng ghi và t�
 
 ## Kiểm tra khi video phát nhưng danh sách trống
 
-1. Trong Chrome, bấm biểu tượng mảnh ghép → dấu ba chấm bên cạnh Video Stream Downloader → Quản lý tiện ích. Đảm bảo đang bật đúng bản 1.7.0. Kiểm tra Quyền truy cập trang web. Quyền bị giới hạn có thể bỏ sót iframe và CDN. Chỉ cấp quyền cho các trang bạn tin tưởng.
+1. Trong Chrome, bấm biểu tượng mảnh ghép → dấu ba chấm bên cạnh Video Stream Downloader → Quản lý tiện ích. Đảm bảo đang bật đúng bản 1.7.1. Kiểm tra Quyền truy cập trang web. Quyền bị giới hạn có thể bỏ sót iframe và CDN. Chỉ cấp quyền cho các trang bạn tin tưởng.
 2. Quay lại tab phim. Mở tiện ích, kiểm tra trạng thái Đang theo dõi rồi bấm **Chẩn đoán** ở chân cửa sổ.
 3. Bấm **Đo và tải lại**. Thao tác này làm mới tab bỏ qua bộ nhớ đệm của trình duyệt và có thể làm mất vị trí phát. Nếu trang yêu cầu xác minh, làm theo hướng dẫn của trang. Bấm phát, chờ 15–30 giây và bật phụ đề nếu có. Mở lại tiện ích và chọn **Quét lại**.
 4. Mở lại tiện ích trên chính tab đó → **Chẩn đoán** → **Cập nhật**. Bấm **Sao chép báo cáo** để lấy JSON. Bấm **Trở lại** để phân tích nguồn, hoặc **Dừng và xóa báo cáo** để xóa số liệu. Không cần F12.

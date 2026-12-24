@@ -77,6 +77,7 @@ function reportText() {
     "VIDEO STREAM DOWNLOADER - LIVE DIAGNOSTIC REPORT\n" +
     "All times UTC. URL, host, token, cookies and authorization headers excluded. " +
     "JWT exp is unverified. HTTP counts are observed events, including repeated requests; segment candidates are heuristic. " +
+    "Each entry in tasks lists numbered pipeline stages 1-11, the failing stage, fixed error codes, the Chrome interruption reason or FFmpeg exit code, and the output check. A stage that is absent was not reached. " +
     "No HTTP status means none was observed. Correlation is by playlist host/path within this session, not evidence of single-use tokens. " +
     "Companion events describe the selected parent playlist; child requests have their own stage. A protection_marker_unverified event means a conservative byte-pattern guard stopped processing, not confirmed DRM.\n" +
     "Ask AI to compare player/extension/companion, identify the failing stage, and list missing evidence without assuming DRM or token replay restrictions.\n\n" +
@@ -90,7 +91,11 @@ function metric(name, value) {
   add(row, "strong", String(value));
 }
 function showReport(d) {
-  lastReport = { version: chrome.runtime.getManifest().version, ...d };
+  lastReport = {
+    version: chrome.runtime.getManifest().version,
+    browser: navigator.userAgent.match(/Chrome\/([\d.]+)/)?.[1] || null,
+    ...d,
+  };
   showLive(d.live);
   $("metrics").replaceChildren();
   $("recent").replaceChildren();

@@ -75,6 +75,24 @@ function renderStatus(a, x) {
   if (!j) return;
   add(box, "span", labels[j.state] + (j.size ? " · " + mb(j.size) : ""));
   if (j.error) add(box, "p", describe(j.error)).className = "error";
+  const f = j.failure;
+  if (f)
+    add(
+      box,
+      "small",
+      [
+        PLACES[f.stage] && "Giai đoạn: " + PLACES[f.stage],
+        { video: "track hình", audio: "track tiếng" }[f.track],
+        f.part && "đoạn " + f.part,
+        f.status && "HTTP " + f.status,
+        f.chrome && "Chrome: " + f.chrome,
+        f.exit && "FFmpeg mã " + f.exit,
+        f.codec,
+        REASONS[f.reason],
+      ]
+        .filter(Boolean)
+        .join(" · "),
+    );
   if (j.mediaQuality) {
     const q = j.mediaQuality;
     if (q.phase === "verified")
@@ -82,27 +100,29 @@ function renderStatus(a, x) {
         box,
         "small",
         q.audio === true
-          ? q.audioMode === "separate"
-            ? "Đã ghép hình + tiếng vào MP4"
-            : "MP4 có track hình và tiếng"
+          ? {
+              separate: "Đã ghép hình + tiếng vào MP4",
+              only: "Nguồn chỉ có tiếng · Đã lưu tệp M4A",
+            }[q.audioMode] || "MP4 có track hình và tiếng"
           : q.audio === false
             ? "MP4 chỉ có hình, không tìm thấy track tiếng"
             : "",
       );
     else if (q.audioMode === "separate")
       add(box, "small", "Nguồn có video và audio riêng · Tự ghép MP4");
-    add(
-      box,
-      "small",
-      q.height
-        ? (q.phase === "verified"
-            ? "Tệp đã kiểm tra: "
-            : "Chất lượng nguồn: ") +
-            q.height +
-            "p" +
-            (q.width ? " · " + q.width + " × " + q.height : "")
-        : "Độ phân giải nguồn chưa rõ",
-    );
+    if (q.audioMode !== "only")
+      add(
+        box,
+        "small",
+        q.height
+          ? (q.phase === "verified"
+              ? "Tệp đã kiểm tra: "
+              : "Chất lượng nguồn: ") +
+              q.height +
+              "p" +
+              (q.width ? " · " + q.width + " × " + q.height : "")
+          : "Độ phân giải nguồn chưa rõ",
+      );
   }
   if (j.mediaQuality?.drift)
     add(
@@ -136,6 +156,17 @@ function renderStatus(a, x) {
         .filter(Boolean)
         .join(" · "),
     );
+    if (j.tracks?.audio)
+      add(
+        box,
+        "small",
+        [
+          ["Hình", j.tracks.video],
+          ["Tiếng", j.tracks.audio],
+        ]
+          .map(([name, t]) => name + " " + t.done + "/" + t.total)
+          .join(" · "),
+      );
     if (s.resumed) add(box, "small", "Tải tiếp từ đoạn " + (s.resumed + 1));
   }
   if (j.downloadId) {

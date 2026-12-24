@@ -1,4 +1,4 @@
-importScripts("shared.js", "analysis.js");
+importScripts("shared.js", "analysis.js", "tasks.js");
 const S = chrome.storage.session,
   L = chrome.storage.local;
 const mimeMap = {
