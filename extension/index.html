@@ -41,6 +41,9 @@
       </button>
     </header>
     <section id="prefs" hidden aria-label="Cài đặt">
+      <button id="saveLinks" title="Mọi link tìm thấy trong các tab đang mở">
+        Lưu danh sách link (TXT)
+      </button>
       <label
         >Tự động phát hiện video<input type="checkbox" id="enabled"
       /></label>
@@ -57,6 +60,66 @@
       <label
         >Lưu MKV khi hình không hợp MP4<input type="checkbox" id="mkv"
       /></label>
+      <label
+        >Tự ghép hình và tiếng<input type="checkbox" id="autoMerge"
+      /></label>
+      <details id="smartPrefs">
+        <summary>Gợi ý tải khi lướt web</summary>
+        <label>Tự gợi ý khi lướt web<input type="checkbox" id="smart" /></label>
+        <label
+          >Nút Tải video trên trang<input type="checkbox" id="floating"
+        /></label>
+        <label
+          >Số nguồn trên biểu tượng<input type="checkbox" id="badge"
+        /></label>
+        <label
+          >Thông báo của trình duyệt<input type="checkbox" id="notify"
+        /></label>
+        <label
+          >Chỉ video đang thấy<input type="checkbox" id="visibleOnly"
+        /></label>
+        <label
+          >Bỏ qua video ngắn hơn (giây)<input
+            type="number"
+            required
+            id="minDuration"
+            min="0"
+            max="3600"
+        /></label>
+        <button id="blockSite">Không gợi ý trên trang này</button>
+        <label class="tall"
+          >Chỉ gợi ý trên các trang<textarea
+            id="allow"
+            rows="2"
+            placeholder="Để trống là mọi trang"
+            spellcheck="false"
+          ></textarea>
+        </label>
+        <label class="tall"
+          >Không gợi ý trên các trang<textarea
+            id="block"
+            rows="2"
+            placeholder="example.com"
+            spellcheck="false"
+          ></textarea>
+        </label>
+      </details>
+      <details>
+        <summary>Lựa chọn ưu tiên</summary>
+        <label
+          >Chất lượng<select id="preferQuality">
+            <option value="auto">Cao nhất</option>
+            <option value="2160">Tối đa 2160p</option>
+            <option value="1440">Tối đa 1440p</option>
+            <option value="1080">Tối đa 1080p</option>
+            <option value="720">Tối đa 720p</option>
+            <option value="480">Tối đa 480p</option>
+            <option value="360">Tối đa 360p</option>
+          </select></label
+        >
+        <label>Ngôn ngữ tiếng<select id="preferAudio"></select></label>
+        <label>Ngôn ngữ phụ đề<select id="preferSubs"></select></label>
+      </details>
       <details>
         <summary>Nâng cao</summary>
         <label
@@ -143,9 +206,12 @@
       </button>
     </footer>
     <script src="shared.js"></script>
+    <script src="provider.js"></script>
     <script src="tasks.js"></script>
     <script src="analysis.js"></script>
     <script src="subtitles.js"></script>
+    <script src="adapters.js"></script>
+    <script src="drive-formats.js"></script>
     <script src="panel.js"></script>
     <script src="ui.js"></script>
   </body>

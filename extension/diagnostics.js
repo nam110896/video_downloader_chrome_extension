@@ -52,6 +52,7 @@ function note(id, reason, meta) {
         "segment",
         "audio",
         "unknown",
+        "provider",
       ].includes(reason)
     )
       bump("filtered");
@@ -82,7 +83,7 @@ function beforeRequest(d) {
   record(d.tabId, "requests");
 }
 function onFailure(d) {
-  Live.observe(d, "", 0);
+  if (!providerOf(d.initiator)) Live.observe(d, "", 0);
   record(d.tabId, "networkErrors");
   if (d.type === "sub_frame") record(d.tabId, "frameErrors");
   if (d.type === "media") record(d.tabId, "mediaErrors");
@@ -186,6 +187,7 @@ async function diagnostic(m) {
   }
   try {
     const t = await chrome.tabs.get(m.tab);
+    out.provider = providerOf(t.url);
     if (/^https?:/.test(t.url || "")) {
       const u = new URL(t.url);
       out.page = await chrome.permissions.contains({
@@ -227,6 +229,14 @@ async function diagnostic(m) {
     out.storage = result[test] === 1;
     const rows = result["tab" + m.tab]?.items || [];
     out.scan = result["tab" + m.tab]?.scan;
+    const page = await chrome.tabs.get(m.tab);
+    if (/^https?:/.test(page.url || "")) {
+      out.discovery = await Suggest.snapshot(page, rows);
+      out.discovery.errors = rows
+        .map((x) => result["job:" + x.id]?.error)
+        .filter(Boolean)
+        .slice(-5);
+    }
     out.sources = rows.length;
     out.manifests = rows.filter(stream).length;
     out.parsed = rows.filter(

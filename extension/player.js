@@ -83,6 +83,7 @@ async function scanPlayers(tabId) {
       matched: 0,
       unmatched: 0,
       tracks: 0,
+      protected: 0,
       at: Date.now(),
     };
     for (const video of found) {
@@ -93,6 +94,7 @@ async function scanPlayers(tabId) {
         summary.tracks++;
         addTrack(data.items, t, video.frame);
       }
+      if (video.protected) summary.protected++;
       if (video.blob) {
         summary.blob++;
         continue;

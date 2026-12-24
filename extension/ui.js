@@ -8,7 +8,40 @@ let tab,
   exportsBy = {},
   segments = [],
   limit = 15,
-  moreOpen = false;
+  moreOpen = false,
+  prefs = {},
+  focused = "";
+const titles = new Map();
+let names = {};
+// Video files playing inside the popup, so the user sees what a source is.
+const previews = new Map();
+const asked = new Set();
+const PLAIN =
+  /^(facebook|instagram|tiktok|watch|reels?|x|twitter|reddit|google drive)?$/i;
+// The post, the file, or the page. A page that only says "Facebook" does not
+// tell videos apart, so length and id are added.
+function titleOf(x) {
+  const tag = mediaTag(x.url);
+  const known = titles.get(x.id) || x.title || names[tag?.video] || x.name;
+  if (known) return known;
+  const page = String(tab.title || "")
+    .replace(/^\(\d+\+?\)\s*/, "")
+    .replace(/\s+[-|·]\s+(Facebook|Google Drive)$/i, "")
+    .trim();
+  if (!PLAIN.test(page) || (!tag && !page)) return page || tab.title;
+  const id = tag?.video || "";
+  return ["Video " + (page || "Facebook"), lasting(tag?.seconds), id.slice(-4)]
+    .filter(Boolean)
+    .join(" - ");
+}
+function lasting(seconds) {
+  if (!seconds) return "";
+  return seconds >= 60
+    ? Math.floor(seconds / 60) +
+        " phút" +
+        (seconds % 60 ? " " + (seconds % 60) + " giây" : "")
+    : seconds + " giây";
+}
 const opened = new Set(),
   choices = new Map(),
   voices = new Map(),
@@ -135,6 +168,12 @@ function renderStatus(a, x) {
           : "Độ phân giải nguồn chưa rõ",
       );
   }
+  if (j.apart)
+    add(
+      box,
+      "p",
+      "Đã lưu hai tệp hình và tiếng riêng. Mở Companion 1.12.0 rồi bấm Ghép tệp để có một tệp MP4.",
+    );
   if (j.mediaQuality?.declared)
     add(
       box,
@@ -209,6 +248,14 @@ function renderStatus(a, x) {
   }
   const row = add(box, "div");
   row.className = "row";
+  if (j.downloadId) {
+    const hold = btn(row, "Tạm dừng", async () => {
+      const [d] = await chrome.downloads.search({ id: j.downloadId });
+      await request(d?.paused ? "resume" : "pause", x);
+      hold.textContent = d?.paused ? "Tạm dừng" : "Tiếp tục";
+    });
+    hold.dataset.hold = "";
+  }
   // The Companion can pause only while it is fetching segments.
   if (j.native && j.state === "downloading")
     btn(row, j.stats?.paused ? "Tiếp tục" : "Tạm dừng", () =>
@@ -222,6 +269,9 @@ function renderStatus(a, x) {
       if (!bar.isConnected) return;
       const [d] = await chrome.downloads.search({ id: j.downloadId });
       if (!d || d.state !== "in_progress") return;
+      row.querySelector("[data-hold]").textContent = d.paused
+        ? "Tiếp tục"
+        : "Tạm dừng";
       if (d.totalBytes > 0) {
         bar.max = d.totalBytes;
         bar.value = d.bytesReceived;
@@ -291,8 +341,20 @@ function subtitleSection(a, x) {
       with: false,
       format: "srt",
       picked: new Set(),
+      asked: false,
     });
   const c = captions.get(x.id);
+  // Mark the preferred language once. The user can still change it.
+  const liked = found.find(
+    (t) =>
+      !t.disabled &&
+      prefs.preferSubs &&
+      t.lang?.split("-")[0] === prefs.preferSubs,
+  );
+  if (liked && !c.asked) {
+    c.asked = true;
+    c.picked.add(name(liked));
+  }
   const box = add(a, "details");
   box.className = "subs";
   box.open = c.open;
@@ -326,7 +388,7 @@ function subtitleSection(a, x) {
   sel.onchange = () => (c.format = sel.value);
   const save = btn(row, "Tải phụ đề", async () => {
     await request("subtitles", x, {
-      title: tab.title,
+      title: titleOf(x),
       subtitles: { refs: chosen().map((t) => t.ref), format: c.format },
     });
     await reload();
@@ -363,21 +425,92 @@ function subtitleOption(x) {
   if (!refs.length) throw Error("ERR_SUBTITLE_NOT_FOUND");
   return { subtitles: { refs, format: c.format } };
 }
+// The highest quality that is not above the wish. Only listed qualities count.
+function preferred(x) {
+  const site = adapterFor(tab.url && new URL(tab.url).hostname);
+  const wish = Number(prefs.preferQuality) || 0;
+  const list = (x.analysis?.variants || []).filter((v) => !v.disabled);
+  const fits = list.filter((v) => linesOf(v) && linesOf(v) <= wish);
+  const pick = fits.length
+    ? bestVariant(fits)
+    : list.filter(linesOf).sort((a, b) => linesOf(a) - linesOf(b))[0];
+  const same = (t) =>
+    prefs.preferAudio && t.lang?.split("-")[0] === prefs.preferAudio;
+  return {
+    wanted: !!wish,
+    quality: (wish && pick?.id) || "auto",
+    audio: site.getAudioTracks(x).find(same)?.id || "auto",
+  };
+}
+const CAPABILITY = {
+  AVAILABLE: "Tải được",
+  REQUIRES_MUXING: "Tải được · Hình và tiếng riêng, sẽ tự ghép",
+  UNSUPPORTED: "Chưa hỗ trợ nguồn này",
+  DRM_PROTECTED: "Có dấu hiệu bảo vệ, không tải",
+  ACCESS_DENIED: "Máy chủ từ chối",
+  UNKNOWN: "Chưa kiểm tra",
+};
+async function readQualities(x) {
+  let parsed;
+  if (x.type === "dash") {
+    let status = 0,
+      text;
+    try {
+      text = await readSource(x.url, (n) => {
+        status = n;
+      });
+      await request("diagApp", x, { stage: "playlist", status, code: "ok" });
+    } catch (e) {
+      await request("diagApp", x, {
+        stage: "playlist",
+        status,
+        code: problem(e),
+      }).catch(() => {});
+      throw e;
+    }
+    try {
+      parsed = parseMedia("dash", text);
+    } catch (e) {
+      await request("diagApp", x, {
+        stage: "format",
+        code: problem(e),
+      }).catch(() => {});
+      throw e;
+    }
+  }
+  await request("analyze", x, { parsed });
+}
+async function analyzeSource(x) {
+  notify("Đang đọc các chất lượng…");
+  try {
+    await readQualities(x);
+    choices.delete(x.id);
+    await reload();
+    notify("");
+  } catch (e) {
+    if (problem(e) === "ERR_DRM_PROTECTED") await request("block", x);
+    await reload();
+    throw e;
+  }
+}
 function card(x, parent) {
   const a = add(parent, "article");
   a.dataset.id = x.id;
   const line = add(a, "div");
   line.className = "line";
   const filename = new URL(x.url).pathname.split("/").pop() || x.domain;
-  add(line, "strong", isSub(x) ? filename : tab.title || filename);
+  add(line, "strong", isSub(x) ? filename : titleOf(x) || filename);
   add(line, "b", x.type.toUpperCase());
   const v = x.player;
+  const tag = mediaTag(x.url);
   const facts = [
     v?.playing && "Đang phát",
-    v?.width && v.width + " × " + v.height,
+    v?.width ? v.width + " × " + v.height : tag?.lines && tag.lines + "p",
     v?.duration >= 60
       ? Math.round(v.duration / 60) + " phút"
-      : v?.duration && v.duration + " giây",
+      : lasting(v?.duration || tag?.seconds || x.drive?.duration),
+    TAG_PARTS[tag?.part],
+    !isSub(x) && inParts(x) && "Chỉ là một phần của video",
     x.size && !stream(x) && mb(x.size),
     isSub(x) && x.vi && "Tiếng Việt",
   ].filter(Boolean);
@@ -413,6 +546,16 @@ function card(x, parent) {
     add(a, "p", messages.ERR_DRM_PROTECTED);
     return;
   }
+  const site = adapterFor(tab.url && new URL(tab.url).hostname);
+  const { state } = site.getDownloadCapability(x, null, job);
+  if (!isSub(x) && !job && x.id === focused)
+    add(
+      a.querySelector(".status"),
+      "small",
+      state === "REQUIRES_MUXING" && !prefs.autoMerge
+        ? "Tải được · Chỉ lưu hình vì đã tắt tự ghép tiếng"
+        : CAPABILITY[state],
+    );
   if (x.unverified) {
     btn(row, "Tải xuống", () => {}, true).disabled = true;
     add(
@@ -425,17 +568,20 @@ function card(x, parent) {
   const retry = ["cancelled", "failed"].includes(job?.state);
   const done = job?.state === "completed";
   const again = retry ? "Thử lại" : done && "Tải lại";
+  let link = () => x.url;
   const start = async (options = {}) => {
     await request("download", x, {
-      title: tab.title,
+      title: titleOf(x),
       ...(isSub(x) ? {} : subtitleOption(x)),
       ...options,
     });
     await reload();
   };
-  if (stream(x)) {
+  if (x.drive) link = driveCard(a, x, row, start, job, again);
+  else if (stream(x)) {
     const data = x.analysis;
-    const sounds = audioChoices(data?.audios);
+    const sounds = site.getAudioTracks(x);
+    const wish = preferred(x);
     if (sounds.length > 1) {
       const pickSound = document.createElement("select");
       a.insertBefore(pickSound, row);
@@ -454,8 +600,9 @@ function card(x, parent) {
             .filter(Boolean)
             .join(" · "),
         ).value = s.id;
-      if (sounds.some((s) => s.id === voices.get(x.id)))
-        pickSound.value = voices.get(x.id);
+      pickSound.value = sounds.some((s) => s.id === voices.get(x.id))
+        ? voices.get(x.id)
+        : wish.audio;
       pickSound.onchange = () => voices.set(x.id, pickSound.value);
       pickSound.hidden = !!busy;
     }
@@ -484,7 +631,7 @@ function card(x, parent) {
         opt.value = v.id;
         opt.disabled = !!v.disabled;
       }
-      const wanted = choices.get(x.id);
+      const wanted = choices.get(x.id) || wish.quality;
       sel.value = data.variants.some((v) => v.id === wanted && !v.disabled)
         ? wanted
         : "auto";
@@ -502,59 +649,27 @@ function card(x, parent) {
     btn(
       row,
       again || "Tải MP4",
-      () =>
-        start({
+      async () => {
+        // A wish can be met only when the playlist is known.
+        if (!data && (wish.wanted || prefs.preferAudio)) {
+          await analyzeSource(x);
+          const { quality, audio } = preferred(
+            items.find((y) => y.id === x.id) || x,
+          );
+          return start({ quality, audio });
+        }
+        return start({
           quality: selection,
           audio: sounds.some((s) => s.id === voices.get(x.id))
             ? voices.get(x.id)
-            : "auto",
-        }),
+            : wish.audio,
+        });
+      },
       !done,
     ).disabled = !!data?.blocked || busy;
-    btn(data ? tools : row, data ? "Đọc lại" : "Chọn chất lượng", async () => {
-      notify("Đang đọc các chất lượng…");
-      try {
-        let parsed;
-        if (x.type === "dash") {
-          let status = 0,
-            text;
-          try {
-            text = await readSource(x.url, (n) => {
-              status = n;
-            });
-            await request("diagApp", x, {
-              stage: "playlist",
-              status,
-              code: "ok",
-            });
-          } catch (e) {
-            await request("diagApp", x, {
-              stage: "playlist",
-              status,
-              code: problem(e),
-            }).catch(() => {});
-            throw e;
-          }
-          try {
-            parsed = parseMedia("dash", text);
-          } catch (e) {
-            await request("diagApp", x, {
-              stage: "format",
-              code: problem(e),
-            }).catch(() => {});
-            throw e;
-          }
-        }
-        await request("analyze", x, { parsed });
-        choices.delete(x.id);
-        await reload();
-        notify("");
-      } catch (e) {
-        if (problem(e) === "ERR_DRM_PROTECTED") await request("block", x);
-        await reload();
-        throw e;
-      }
-    }).disabled = busy;
+    btn(data ? tools : row, data ? "Đọc lại" : "Chọn chất lượng", () =>
+      analyzeSource(x),
+    ).disabled = busy;
   } else {
     btn(
       row,
@@ -564,20 +679,139 @@ function card(x, parent) {
     ).disabled = busy;
     if (["vtt", "ttml"].includes(x.type))
       btn(row, "Lưu SRT", () => start({ srt: true })).disabled = busy;
+    if (["mp4", "webm", "m4v", "mov"].includes(x.type)) preview(a, x, row);
   }
+  btn(row, "Copy link", async () => {
+    try {
+      await navigator.clipboard.writeText(link());
+      notify("Đã sao chép link. Không chia sẻ link riêng tư.");
+    } catch {
+      throw Error("ERR_COPY");
+    }
+  });
   if (!busy) subtitleSection(a, x);
   subtitleResults(a, x);
   a.append(info);
   // While it runs, the only useful buttons are pause and cancel.
   row.hidden = busy;
-  btn(tools, "Sao chép URL", async () => {
-    try {
-      await navigator.clipboard.writeText(x.url);
-      notify("Đã sao chép. Không chia sẻ URL riêng tư.");
-    } catch {
-      throw Error("ERR_COPY");
+}
+function preview(a, x, row) {
+  const shown = previews.get(x.id);
+  const place = (v) => {
+    a.insertBefore(v, row);
+    // Moving a video element pauses it.
+    if (v.dataset.on) v.play().catch(() => {});
+  };
+  if (shown) place(shown);
+  const b = btn(row, shown ? "Đóng xem thử" : "Xem thử", () => {
+    const old = previews.get(x.id);
+    for (const v of previews.values()) {
+      v.removeAttribute("src");
+      v.load();
+      v.remove();
     }
+    previews.clear();
+    if (!old) {
+      const v = document.createElement("video");
+      v.controls = v.muted = v.playsInline = true;
+      v.dataset.on = "1";
+      v.onpause = () => {
+        if (v.isConnected) delete v.dataset.on;
+      };
+      v.onplay = () => (v.dataset.on = "1");
+      v.onerror = () => {
+        if (previews.get(x.id) === v)
+          notify("Không xem thử được nguồn này. Có thể đây chỉ là một phần.");
+      };
+      v.src = x.url;
+      previews.set(x.id, v);
+    }
+    render();
   });
+  b.setAttribute("aria-expanded", String(!!shown));
+}
+function driveCard(a, x, row, start, job, again) {
+  const busy = active(job?.state);
+  const { state, size, note, unscanned } = x.access || {};
+  const closed = DRIVE_NOTES[state];
+  if (closed) {
+    add(a, "p", messages[closed]).className = "error";
+    if (note) add(a, "small", "Google: " + note);
+    btn(row, "Kiểm tra lại", () => request("drive", x).then(reload), true);
+    return () => x.url;
+  }
+  const list = driveChoices(x.drive.streams);
+  const sel = document.createElement("select");
+  a.insertBefore(sel, row);
+  sel.setAttribute("aria-label", "Chất lượng video");
+  sel.hidden = busy;
+  add(
+    sel,
+    "option",
+    ["Tệp gốc", size && mb(size), "đủ hình và tiếng"]
+      .filter(Boolean)
+      .join(" · "),
+  ).value = "original";
+  for (const c of list)
+    add(
+      sel,
+      "option",
+      [c.label, c.size && mb(c.size)].filter(Boolean).join(" · "),
+    ).value = c.id;
+  const wish = Number(prefs.preferQuality) || 0;
+  const liked = wish && list.find((c) => c.lines && c.lines <= wish)?.id;
+  const wanted = choices.get(x.id) || liked || "original";
+  sel.value = list.some((c) => c.id === wanted) ? wanted : "original";
+  sel.onchange = () => choices.set(x.id, sel.value);
+  if (unscanned && !busy)
+    add(a, "small", "Google chưa quét virus tệp gốc vì tệp lớn.");
+  btn(
+    row,
+    again || "Tải video",
+    () => start({ quality: sel.value }),
+    job?.state !== "completed",
+  ).disabled = busy;
+  // The link of the chosen version. A pair has two links.
+  return () =>
+    sel.value === "original"
+      ? "https://drive.google.com/uc?export=download&id=" + x.drive.id
+      : list
+          .find((c) => c.id === sel.value)
+          .parts.map((p) => p.url)
+          .join("\n");
+}
+const DRIVE_NOTES = {
+  denied: "ERR_DRIVE_DENIED",
+  quota: "ERR_DRIVE_QUOTA",
+  login: "ERR_DRIVE_LOGIN",
+};
+function providerCard(list, site) {
+  $("state").textContent = "● " + site.name;
+  $("count").textContent = "";
+  const a = add(list, "article");
+  add(a, "h2", site.name + " — tải offline trong ứng dụng được hỗ trợ");
+  add(
+    a,
+    "p",
+    "Tiện ích không tải hoặc ghi hình nội dung của " +
+      site.name +
+      ". Để xem khi không có mạng, dùng nút tải trong ứng dụng " +
+      site.name +
+      " trên thiết bị được hỗ trợ, tùy phim, gói và khu vực.",
+  );
+  const row = add(a, "div");
+  row.className = "row";
+  btn(
+    row,
+    "Cách xem offline",
+    () => chrome.tabs.create({ url: site.help }),
+    true,
+  );
+  add(
+    a,
+    "p",
+    "Thiết bị được hỗ trợ có thể thay đổi. Trang trợ giúp chính thức luôn là thông tin mới nhất.",
+  );
 }
 function render() {
   const list = $("list"),
@@ -590,7 +824,12 @@ function render() {
       ].indexOf(focus)
     : -1;
   list.replaceChildren();
-  const visible = items.filter(
+  const site = PROVIDERS[providerOf(tab?.url)];
+  $("record").hidden = !!site;
+  $("refresh").hidden = !!site || !$("panel").hidden;
+  $("version").textContent = "v" + chrome.runtime.getManifest().version;
+  if (site) return providerCard(list, site);
+  const visible = withoutParts(items).filter(
     (x) =>
       !x.group ||
       !items.some((y) => y.id === x.group) ||
@@ -601,6 +840,8 @@ function render() {
       (b.player?.duration || 0) - (a.player?.duration || 0) ||
       (b.player?.area || 0) - (a.player?.area || 0) ||
       stream(b) - stream(a) ||
+      inParts(a) - inParts(b) ||
+      (b.drive ? b.at : 0) - (a.drive ? a.at : 0) ||
       (b.size || 0) - (a.size || 0),
   );
   const videos = visible.filter((x) => !isSub(x));
@@ -609,14 +850,18 @@ function render() {
     (x) => !isSub(x) || !videos.some((y) => y.frame === x.frame) || jobs[x.id],
   );
   // What is playing or was started comes first. Everything else is one click away.
-  let main = shown.filter((x) => !isSub(x) && (x.player || jobs[x.id]));
+  let main = shown.filter(
+    (x) => !isSub(x) && (x.player || x.drive || jobs[x.id]),
+  );
   if (!main.length) main = shown.slice(0, 1);
+  // The user pressed the button of this video on the page.
+  const chosen = shown.find((x) => x.id === focused);
+  if (chosen) main = [chosen];
   const rest = shown.filter((x) => !main.includes(x));
   $("state").textContent = $("enabled").checked
     ? "● Đang theo dõi"
     : "○ Đã tạm dừng";
   $("count").textContent = videos.length ? videos.length + " nguồn video" : "";
-  $("version").textContent = "v" + chrome.runtime.getManifest().version;
   if (!shown.length) {
     const empty = add(list, "div");
     empty.className = "empty";
@@ -665,6 +910,13 @@ async function reload() {
   const data = (await S.get(key))[key] || {};
   items = data.items || [];
   segments = data.segments || [];
+  names = data.names || {};
+  for (const x of items)
+    if (x.drive && !x.access && !asked.has(x.id) && asked.size < 10) {
+      asked.add(x.id);
+      // The stored answer redraws the card.
+      request("drive", x).catch(fail);
+    }
   const records = await S.get(
     items.flatMap((x) => ["job:" + x.id, "subs:" + x.id]),
   );
@@ -678,6 +930,16 @@ async function sync() {
   await request("sync");
   await reload();
 }
+function outdated(version) {
+  const own = chrome.runtime.getManifest().version;
+  return version === own
+    ? ""
+    : "Companion (" +
+        (version || "bản cũ") +
+        ") khác phiên bản với tiện ích (" +
+        own +
+        "). Vẫn tải được, nhưng nên thay cả hai thư mục bằng gói Full mới.";
+}
 // Say what is missing before the user presses download.
 async function checkCompanion() {
   const id = $("list").querySelector("article")?.dataset.id;
@@ -686,7 +948,9 @@ async function checkCompanion() {
   if (!items.some((x) => x.id === id && stream(x))) return;
   if ((await S.get("companion")).companion) return;
   try {
-    await request("ping");
+    const old = outdated((await request("ping"))?.version);
+    $("noticeText").textContent = old;
+    $("notice").hidden = !old || !$("panel").hidden;
   } catch (e) {
     $("noticeText").textContent =
       problem(e) === "ERR_COMPANION_UPDATE"
@@ -695,8 +959,12 @@ async function checkCompanion() {
     $("notice").hidden = !$("panel").hidden;
   }
 }
+const LANGUAGES = "vi en zh ja ko th fr de es pt ru id hi ar".split(" ");
 async function init() {
-  [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  // A window opened from the button on the page names its tab.
+  const from = /^#\d+$/.test(location.hash) && Number(location.hash.slice(1));
+  if (from) tab = await chrome.tabs.get(from);
+  else [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   key = "tab" + tab.id;
   setupPanel();
   bind($("record"), () =>
@@ -712,28 +980,53 @@ async function init() {
       }),
     );
   }
-  for (const [id, value] of Object.entries(
-    await L.get({
-      enabled: true,
-      ttl: 60,
-      limit: 200,
-      threads: 8,
-      nameQuality: false,
-      mkv: false,
-    }),
-  )) {
+  for (const id of ["preferAudio", "preferSubs"]) {
+    add($(id), "option", "Theo nguồn").value = "";
+    for (const lang of LANGUAGES)
+      add($(id), "option", languageName(lang)).value = lang;
+  }
+  prefs = await L.get({
+    enabled: true,
+    ttl: 60,
+    limit: 200,
+    threads: 8,
+    nameQuality: false,
+    mkv: false,
+    autoMerge: true,
+    smart: true,
+    floating: true,
+    badge: true,
+    notify: false,
+    visibleOnly: true,
+    minDuration: 5,
+    allow: "",
+    block: "",
+    preferQuality: "auto",
+    preferAudio: "",
+    preferSubs: "",
+  });
+  for (const [id, value] of Object.entries(prefs)) {
     const el = $(id),
       field = el.type === "checkbox" ? "checked" : "value";
     el[field] = value;
     el.onchange = async () => {
       try {
+        // Chrome asks the user. This must be the first step after the click.
+        if (id === "notify" && el.checked)
+          el.checked = await chrome.permissions.request({
+            permissions: ["notifications"],
+          });
         if (!el.reportValidity()) {
           el[field] = (await L.get(id))[id] ?? value;
           return;
         }
-        await L.set({
-          [id]: field === "checked" ? el.checked : Number(el.value),
-        });
+        prefs[id] =
+          field === "checked"
+            ? el.checked
+            : typeof value === "number"
+              ? Number(el.value)
+              : el.value;
+        await L.set({ [id]: prefs[id] });
         if (id === "enabled" && !el.checked) await request("disable");
         await reload();
       } catch {
@@ -741,14 +1034,27 @@ async function init() {
       }
     };
   }
+  bind($("blockSite"), async () => {
+    const host = new URL(tab.url).hostname.replace(/^www\./, "");
+    const list = $("block").value.split(/\s+/).filter(Boolean);
+    if (!list.includes(host)) list.push(host);
+    $("block").value = list.join("\n");
+    await $("block").onchange();
+    notify("Đã tắt gợi ý trên " + host + ".");
+  });
   $("settings").onclick = () => {
     $("prefs").hidden = !$("prefs").hidden;
     $("settings").setAttribute("aria-expanded", String(!$("prefs").hidden));
   };
+  bind($("saveLinks"), async () => {
+    const { text, count } = await request("links");
+    saveTxt("VSD-Links", text);
+    notify("Đã lưu " + count + " link vào Downloads.");
+  });
   bind($("connect"), async () => {
-    await request("ping");
+    const { version } = await request("ping");
     $("notice").hidden = true;
-    notify("Companion đã kết nối.");
+    notify(outdated(version) || "Companion " + version + " đã kết nối.");
   });
   bind($("refresh"), async () => {
     await sync();
@@ -790,10 +1096,33 @@ async function init() {
       timer = setTimeout(() => reload().catch(fail), 80);
     }
   });
+  const { focus } = await S.get("focus");
+  const wanted =
+    focus?.tab === tab.id && Date.now() - focus.at < 60000 && focus;
+  if (wanted) {
+    focused = wanted.id;
+    if (wanted.title) titles.set(wanted.id, wanted.title);
+    await S.remove("focus");
+  }
   await sync();
   // Reads the video tags already on the page. Sends nothing over the network.
-  if ($("enabled").checked && (await request("scan").catch(() => 0)))
+  if (
+    $("enabled").checked &&
+    !providerOf(tab.url) &&
+    (await request("scan").catch(() => 0))
+  )
     await reload();
   await checkCompanion();
+  // Pressing the button on the page is the request to list the qualities.
+  const x = items.find((y) => y.id === focused);
+  if (
+    x &&
+    stream(x) &&
+    !x.analysis &&
+    !x.unverified &&
+    !x.blockedByPlayer &&
+    !active(jobs[x.id]?.state)
+  )
+    await analyzeSource(x);
 }
 init().catch(fail);

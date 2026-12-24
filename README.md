@@ -1,4 +1,4 @@
-# Video Stream Downloader 1.9.0
+# Video Stream Downloader 1.12.0
 
 Tiện ích Chrome Manifest V3 có giao diện tiếng Việt, giúp tìm video và phụ đề rời trong tab đang phát mà không cần mở F12. Bạn chọn nguồn và bấm tải. Ứng dụng Windows đi kèm có thể ghép các luồng HLS/DASH được hỗ trợ thành MP4.
 
@@ -11,6 +11,63 @@ Tiện ích Chrome Manifest V3 có giao diện tiếng Việt, giúp tìm video 
 **Dùng:** mở trang có video, bấm phát, bấm biểu tượng tiện ích, bấm **Tải MP4**. Tệp nằm trong Downloads.
 
 **Nâng cấp từ 1.8.0 trở về trước:** gỡ tiện ích cũ trong Chrome rồi làm lại ba bước trên một lần, vì ID tiện ích đã được cố định. Các lựa chọn trong Cài đặt trở về mặc định.
+
+## Có gì mới trong 1.12.0
+
+- **Google Drive:** mở video trên Drive rồi mở popup để chọn **Tệp gốc**, từng chất lượng hoặc **Chỉ tiếng**. Các chất lượng được tải theo đoạn với 6 kết nối. Khi hình và tiếng nằm riêng, Companion 1.12.0 tự ghép. Không có Companion thì hai tệp được giữ lại để bấm **Ghép tệp**.
+- Chỉ tải được khi Google cho tài khoản đang đăng nhập tải tệp. Nếu chủ tệp đã tắt quyền tải xuống, popup ghi rõ và không tải. Tải theo đoạn cần chỗ trống khoảng gấp đôi dung lượng tệp trong lúc tải.
+- **Lưu danh sách link (TXT):** nút nằm đầu Cài đặt và trong trang Hướng dẫn cài đặt. Tệp có tên, chất lượng, dung lượng, giờ hết hạn, cách tải và địa chỉ của mọi nguồn trong các tab đang mở. Link có thể kèm chữ ký truy cập, đừng chia sẻ. Báo cáo lỗi TXT vẫn không chứa địa chỉ.
+- **Copy link** nằm ngay trên mỗi video.
+- **Facebook:** popup và tên tệp dùng người đăng và nội dung bài, kèm thời lượng, chất lượng, và ghi rõ nguồn chỉ có hình, chỉ có tiếng hoặc chỉ là một phần.
+- **Xem thử** video ngay trong popup trước khi tải.
+
+Sau khi cập nhật, tải lại các tab Drive và Facebook đang mở. Google Drive và Facebook được kiểm thử bằng trang giả lập, không phải trang thật.
+
+## Có gì mới trong 1.11.1
+
+- Gỡ các chặn trong popup được thêm ở 1.10.0 và 1.11.0: YouTube, video gửi theo từng mảnh, và trang có trình phát dùng khóa. Nút tải hiện lại như 1.9.0.
+- Nội dung thật sự được mã hóa vẫn dừng như trước. Netflix vẫn chỉ có hướng dẫn chính thức.
+
+## Có gì mới trong 1.11.0
+
+**Tự phát hiện video khi lướt web**
+
+- Khi video bạn đang xem có nguồn tải được, một nút nhỏ **Tải video** hiện ở góc trên của video. Bấm nút để mở bảng chọn của đúng video đó: chất lượng, tiếng, phụ đề, trạng thái tải. Không có gì tự tải.
+- Nút tránh các nút có sẵn của trang, tự ẩn khi toàn màn hình, hình trong hình (PiP) hoặc khi đang ghi hình. Bấm **×** để ẩn cho video đó.
+- Bảng tin cuộn vô hạn: chỉ xét video đang thấy, tối đa bốn nút cùng lúc. Nếu không chắc nguồn nào thuộc video nào thì không gợi ý. Popup vẫn liệt kê mọi nguồn như trước.
+- Playlist HLS/DASH chỉ được đọc sau khi bạn bấm nút.
+
+**Trên từng nền tảng**
+
+| Trang | Hoạt động |
+| --- | --- |
+| Trang HTML5, HLS, DASH thông thường | Gợi ý khi thấy nguồn đầy đủ |
+| Facebook, Instagram | Chỉ gợi ý khi trang dùng tệp video đầy đủ. Nhiều video được gửi theo từng mảnh, khi đó không có nút trên trang, popup vẫn liệt kê |
+| X, Reddit, Vimeo, Dailymotion, TikTok | Gợi ý khi trang dùng tệp hoặc playlist đọc được. Máy chủ vẫn có thể từ chối |
+| YouTube | Không có nút trên trang. Popup vẫn liệt kê nguồn và có nút tải, nhưng máy chủ thường chuyển hướng nên có thể lỗi `ERR_REDIRECT_BLOCKED` |
+| Netflix | Chỉ có hướng dẫn xem offline chính thức |
+
+Các nền tảng trên được kiểm thử bằng trang giả lập, không phải trang thật. Chỉ tải nội dung của bạn hoặc được phép lưu.
+
+**Cài đặt mới**
+
+- **Gợi ý tải khi lướt web:** bật/tắt toàn bộ, nút nổi, số trên biểu tượng, thông báo trình duyệt (mặc định tắt, Chrome sẽ hỏi quyền), chỉ video đang thấy, thời lượng tối thiểu, danh sách trang cho phép và chặn.
+- **Lựa chọn ưu tiên:** chất lượng tối đa, ngôn ngữ tiếng, ngôn ngữ phụ đề.
+- **Tự ghép hình và tiếng:** tắt nếu chỉ muốn lưu phần hình. Cần Companion 1.11.0.
+
+**Companion tự kết nối:** chỉ cần mở `Companion.exe` một lần. Nếu di chuyển thư mục, mở lại một lần nữa.
+
+Sau khi cập nhật, tải lại các tab đang mở để nút xuất hiện.
+
+## Có gì mới trong 1.10.0
+
+- **Trang Netflix:** popup ghi rõ nội dung chỉ xem offline được trong ứng dụng chính thức và có nút **Cách xem offline** mở trang trợ giúp của Netflix. Tiện ích không liệt kê nguồn, không tải, không ghi hình và không gửi yêu cầu nào tới dịch vụ này. Tab khác vẫn dùng như bình thường. Thiết bị, phim và gói được hỗ trợ do Netflix quyết định và có thể thay đổi.
+- **Dấu hiệu bảo vệ:** nếu tệp không nhận diện được có chuỗi byte đáng ngờ, Companion dừng và ghi rõ **chưa xác nhận DRM** (`ERR_PROTECTION_UNCONFIRMED`). Dấu hiệu nằm trong manifest hoặc cấu trúc MP4 vẫn là `ERR_DRM_PROTECTED`. VIDEO RECORDER kiểm tra cả các khung con của trang.
+- **MP4 trực tiếp:** có **Tạm dừng** và **Tiếp tục**. Khi mất mạng giữa chừng, **Thử lại** nối tiếp phần đã tải nếu máy chủ hỗ trợ Range chuẩn. Chrome tự đối chiếu ETag hoặc Last-Modified, tệp đã đổi thì tải lại từ đầu. Địa chỉ không bị sửa. Lỗi 401/403 không được nối tiếp.
+- **Ghép tệp có sẵn:** hộp xác nhận ghi độ phân giải, FPS, codec, thời lượng và ngôn ngữ của từng tệp. Nếu hai tệp lệch thời lượng hoặc khác ngôn ngữ, nút mặc định là **Không**.
+- **Phiên bản:** nếu tiện ích và Companion khác phiên bản, popup nhắc thay cả hai. Companion 1.9.0 vẫn tải được với tiện ích 1.10.0.
+
+Danh sách chức năng và cách từng chức năng được kiểm tra: [FEATURE_INVENTORY.md](https://github.com/nam110896/video_downloader_chrome_extension/blob/main/FEATURE_INVENTORY.md).
 
 ## Có gì thay đổi trong giao diện (1.9.0)
 
@@ -27,7 +84,7 @@ Tiện ích Chrome Manifest V3 có giao diện tiếng Việt, giúp tìm video 
 - Mở Video Stream Downloader → **Trợ giúp → Thông số kỹ thuật**. Dashboard tự cập nhật mỗi 2 giây khi mở. Nếu muốn kiểm tra mạng tổng quát, chọn **Đo chi tiết và tải lại**.
 - Nếu chức năng tải lỗi, để nguyên tab và bấm **Lưu báo cáo lỗi** trong Trợ giúp hoặc ngay trên thẻ video bị lỗi. File TXT tải xuống qua Chrome, có hướng dẫn cho AI phân biệt lỗi mạng, xác thực, định dạng và ghép.
 - File chứa mã playlist P1/P2, lần xuất hiện, thời gian UTC, exp JWT nếu đọc được, lượt chuyển trang, thay đổi URL, mã HTTP và giai đoạn ứng dụng. Không ghi URL, hostname, cookie, JWT đầy đủ, Referer, tiêu đề trang hay nội dung phản hồi. Giá trị exp chỉ được giải mã từ claim, chưa xác thực chữ ký. URL thay đổi không chứng minh token thay đổi hoặc chỉ dùng một lần.
-- Thống kê là số sự kiện quan sát được (có thể gồm request lặp, audio hoặc quảng cáo). Không quan sát được mọi request cache/DRM/segment không nhận diện được. Không tạo request bổ sung để chẩn đoán. Bản Companion cũ không gửi mã HTTP chi tiết; hãy cập nhật Companion từ bản Full 1.9.0.
+- Thống kê là số sự kiện quan sát được (có thể gồm request lặp, audio hoặc quảng cáo). Không quan sát được mọi request cache/DRM/segment không nhận diện được. Không tạo request bổ sung để chẩn đoán. Bản Companion cũ không gửi mã HTTP chi tiết; hãy cập nhật Companion từ bản Full 1.11.1.
 - Dữ liệu phiên giữ tối đa 12 tab, 80 playlist và 120 sự kiện gần nhất mỗi tab, hết hạn sau 60 phút không hoạt động; đóng tab, bấm Dừng và xóa báo cáo hoặc đóng trình duyệt sẽ xóa dữ liệu. Tự theo dõi tiếp khi có sự kiện media mới. Có thể mất vài sự kiện gần nhất nếu worker bị ngắt trước khi ghi. Không xuất hash hoặc salt dùng nội bộ để đối chiếu URL.
 - Không thay đổi cơ chế xác thực, không lấy token từ API, không tự gửi lại URL và không giải mã nội dung được bảo vệ.
 
@@ -199,6 +256,8 @@ Bản này dùng worker.js cho sự kiện và bộ nhớ phiên, analysis.js ch
 | [extension/manifest.json](extension/manifest.json) | Khai báo quyền Chrome và các thành phần Manifest V3. |
 | [extension/downloads.js](extension/downloads.js), [shared.js](extension/shared.js) | Theo dõi tác vụ, chuyển trạng thái và xử lý mã lỗi. |
 | [diagnostics.js](extension/diagnostics.js), [panel.js](extension/panel.js) | Đếm sự kiện, kiểm tra quyền, bộ nhớ và đường truyền thông báo. |
+| [extension/discover.js](extension/discover.js), [suggest.js](extension/suggest.js), [adapters.js](extension/adapters.js) | Tìm video trên trang và vẽ nút, ghép video với nguồn, khác biệt của từng nền tảng. |
+| [extension/provider.js](extension/provider.js) | Nhận diện dịch vụ chỉ cho xem offline trong ứng dụng chính thức, theo tên máy chủ. |
 | [extension/worker.js](extension/worker.js) | Theo dõi phản hồi mạng, gộp nguồn theo tab và kết nối Native Messaging. |
 | [extension/analysis.js](extension/analysis.js) | Đọc HLS, DASH, kiểm tra dấu hiệu mã hóa và chuyển WebVTT sang SRT. |
 | [extension/ui.js](extension/ui.js), [index.html](extension/index.html), [style.css](extension/style.css) | Cửa sổ danh sách nguồn, bộ lọc, cài đặt và tiến trình tải. |
@@ -214,7 +273,7 @@ Bản này dùng worker.js cho sự kiện và bộ nhớ phiên, analysis.js ch
 | Hiện tượng | Cách kiểm tra |
 | --- | --- |
 | Danh sách trống | Kiểm tra quyền truy cập trang và CDN, bật tự động phát hiện, tải lại trang rồi phát video. |
-| Companion chưa kết nối | Đảm bảo đã giải nén đầy đủ, mở Companion.exe và bấm Kết nối với Chrome. Sau khi di chuyển thư mục, bấm Kết nối lại. |
+| Companion chưa kết nối | Đảm bảo đã giải nén đầy đủ, mở Companion.exe, phần mềm tự kết nối. Sau khi di chuyển thư mục, mở lại một lần. |
 | Video không có tiếng | Chọn playlist HLS chính nếu nguồn có âm thanh tách riêng. |
 | Không có phụ đề rời | Bật phụ đề trong trình phát rồi quét lại. Chữ đã nằm trong hình ảnh sẽ không có tệp riêng. |
 | Máy chủ từ chối (HTTP 401/403) | Nguồn cần phiên truy cập của trang. Tiện ích không gửi cookie, không tự thử lại và không vượt xác minh. Hãy dùng chức năng tải của nhà cung cấp. |

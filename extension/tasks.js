@@ -63,7 +63,17 @@ const whole = (n, max) => Number.isSafeInteger(n) && n >= 0 && n <= max;
 const word = (list) => (v) => typeof v === "string" && list.includes(v);
 const codec = (v) => typeof v === "string" && /^[a-z0-9_]{1,20}$/.test(v);
 const FIELDS = {
-  kind: word(["master", "media", "dash", "hls", "mp4", "webm", "mov", "m4v"]),
+  kind: word([
+    "master",
+    "media",
+    "dash",
+    "hls",
+    "mp4",
+    "webm",
+    "mov",
+    "m4v",
+    "drive",
+  ]),
   mode: word(["separate", "unknown"]),
   backend: word(["companion", "chrome"]),
   container: word(["mp4", "mkv", "m4a"]),

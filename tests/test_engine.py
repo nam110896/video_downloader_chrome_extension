@@ -589,6 +589,11 @@ class Tests(unittest.TestCase):
             info=json.loads(subprocess.check_output(['ffprobe','-v','error','-show_entries','stream=codec_type,width,height','-of','json',str(d/'Merged.mp4')]))
             self.assertEqual({s['codec_type'] for s in info['streams']},{'audio','video'})
             self.assertEqual(q[-1],dict(phase='verified',width=1280,height=720,audio=True,audioMode='separate'))
+            # With automatic merging off, only the picture is fetched.
+            asked=[];q=[]
+            with patch.object(e,'get',side_effect=lambda url,*a:asked.append(url) or read(url)):
+                e.save(dict(type='hls',url='https://example.org/master.m3u8',quality='auto',audio='none'),d/'Only.mp4',lambda *_:None,lambda:False,quality=q.append)
+            self.assertFalse(q[-1]['audio']);self.assertFalse([u for u in asked if 'audio' in u])
             print('Separate HLS video and audio: verified MP4 has both tracks')
 
     def test_dash_quality(self):
@@ -598,6 +603,7 @@ class Tests(unittest.TestCase):
             result=e.dash('https://example.org/master.mpd','auto',events.append)
             self.assertEqual(events[0]['height'],1080)
             self.assertTrue(result[0][0].endswith('high-init.mp4'))
+            self.assertEqual(len(e.dash('https://example.org/master.mpd','auto',audio='none')),1)
             self.assertTrue(e.dash('https://example.org/master.mpd','low')[0][0].endswith('low-init.mp4'))
 
     def test_files(self):
@@ -752,6 +758,36 @@ class Tests(unittest.TestCase):
             self.assertTrue(all({'video','audio'}<=set(self.info(p)) for p in target.iterdir()))
             self.assertIn('Tệp gốc vẫn được giữ',w.label.text());w.close()
 
+    def test_join(self):
+        """The two files of one Google Drive video, sent by the extension."""
+        def read(m):
+            b=json.dumps(m).encode();return main.receive(io.BytesIO(struct.pack('<I',len(b))+b))
+        app=QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as folder:
+            d=Path(folder)
+            video=self.picture(d/'Bài 1.video1080p.mp4');audio=self.tone(d/'Bài 1.audio.m4a')
+            good=dict(action='join',video=str(video),audio=str(audio),title='Bài 1')
+            (d/'sub').mkdir();other=shutil.copy(audio,d/'sub'/'x.m4a');note=d/'a.txt';note.write_text('x')
+            for bad in (dict(video='v.mp4'),dict(video=str(d/'none.mp4')),dict(audio=str(other)),dict(audio=str(note)),dict(audio=str(video)),
+                        dict(video='//server/share/v.mp4'),dict(title=''),dict(title=3),dict(url='x')):
+                with self.assertRaises(ValueError,msg=bad):
+                    read({**good,**bad})
+            for text,done in (('Bài 1',True),('Hỏng',False)):
+                if not done:
+                    audio.write_bytes(b'broken')
+                pipe=io.BytesIO();w=main.Window(read(dict(good,title=text)),pipe);w.start_auto()
+                end=time.monotonic()+30
+                while w.task.isRunning() and time.monotonic()<end:
+                    app.processEvents();time.sleep(.02)
+                for _ in range(5):app.processEvents()
+                pipe.seek(0);events=[]
+                while b:=pipe.read(4):events.append(json.loads(pipe.read(struct.unpack('<I',b)[0])))
+                self.assertEqual(events[-1]['state'],'completed' if done else 'failed')
+                self.assertEqual((d/(text+'.mp4')).is_file(),done)
+                # The Companion never removes the files it was given.
+                self.assertTrue(video.is_file() and audio.is_file())
+            self.assertEqual({'video','audio'},set(self.info(d/'Bài 1.mp4')))
+
     def test_new_messages(self):
         def read(m):
             b=json.dumps(m).encode();return main.receive(io.BytesIO(struct.pack('<I',len(b))+b))
@@ -790,8 +826,11 @@ class Tests(unittest.TestCase):
                     w.main.click()
                 self.assertIn('Companion.exe',warn.call_args[0][2]);self.assertEqual(store,{})
                 (d/'Companion.exe').touch()
-                w.main.click()
+                # Opening the program connects it, without a click.
+                w.begin()
                 self.assertIn('Đã kết nối',w.state.text())
+                with patch.object(main,'connect') as again:
+                    w.begin();again.assert_not_called()
                 self.assertEqual(json.loads((d/'host.json').read_text('utf8'))['allowed_origins'],[main.ORIGIN])
                 w.folder.click();self.assertEqual(app.clipboard().text(),str(d.parent/'extension'))
                 # A moved folder counts as not connected.
@@ -826,6 +865,36 @@ class Tests(unittest.TestCase):
             os.close(w);thread.join(5);self.assertFalse(thread.is_alive());src.close()
             self.assertIn(b'"state": "cancelled"',pipe.getvalue())
             self.assertEqual(list(out.glob('*.mp4')),[])
+
+    def test_pair_details(self):
+        """The confirmation shows FFprobe facts and doubts a pair with two languages."""
+        with tempfile.TemporaryDirectory() as folder:
+            d=Path(folder);clip=self.picture(d/'Phim.mp4','1280x720');sound=self.tone(d/'Phim.m4a')
+            v,a=d/'Hình.mp4',d/'Tiếng.m4a'
+            self.ff('-i',clip,'-c','copy','-metadata:s:v:0','language=vie',v);self.ff('-i',sound,'-c','copy','-metadata:s:a:0','language=eng',a)
+            self.assertEqual(e.facts(v),('1280×720 · 5 FPS · H264 · 00:02 · vie','vie'))
+            self.assertEqual(e.facts(sound)[1],'')
+            app=QApplication.instance() or QApplication([]);box=main.QMessageBox
+            for files,default,warned in (((v,a),box.No,True),((clip,sound),box.Yes,False)):
+                with patch.object(main.QFileDialog,'getOpenFileNames',return_value=([str(p) for p in files],'')),patch.object(box,'question',return_value=box.No) as ask:
+                    self.assertIsNone(main.choose_pairs())
+                self.assertEqual(ask.call_args[0][4],default)
+                self.assertEqual('⚠' in ask.call_args[0][2],warned)
+                self.assertIn('1280×720',ask.call_args[0][2])
+
+    def test_versions(self):
+        root=Path(__file__).resolve().parents[1]
+        for f in ('extension/manifest.json','package.json'):
+            self.assertEqual(json.loads((root/f).read_text('utf8'))['version'],main.VERSION)
+
+    def test_unconfirmed_protection(self):
+        """Both stop. Only a mark inside a real MP4 structure is called protected."""
+        for data,code in ((box(b'moov',box(b'pssh')),'ERR_DRM_PROTECTED'),(b'\0'*8+b'..encv..','ERR_PROTECTION_UNCONFIRMED')):
+            with tempfile.TemporaryDirectory() as folder:
+                d=Path(folder);out=d/'out';out.mkdir();(d/'a.m4s').write_bytes(data)
+                (d/'a.m3u8').write_text('#EXTM3U\na.m4s\n#EXT-X-ENDLIST');self.media_server(d)
+                path,failure,_=self.attempt(self.job('a.m3u8'),out/'x.mp4')
+                self.assertIsNone(path);self.assertEqual(failure['code'],code);self.assertFalse((out/'x.mp4').exists())
 
 if __name__=='__main__':
     unittest.main()

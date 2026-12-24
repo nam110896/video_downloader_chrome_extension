@@ -1,6 +1,8 @@
 const host = "com.vsd.downloader";
 const ports = new Map(),
-  running = new Set();
+  running = new Set(),
+  // Google Drive files that are being read in parts.
+  transfers = new Map();
 async function jobFor(key) {
   return (await S.get(key))[key];
 }
@@ -101,7 +103,12 @@ async function refreshJobs(id) {
     if (!key.startsWith("job:") || !active(j.state)) continue;
     if (j.downloadId) {
       if (id === undefined || id === j.downloadId) await syncDownload(key, j);
-    } else if (id === undefined && !running.has(key) && !ports.has(key))
+    } else if (
+      id === undefined &&
+      !running.has(key) &&
+      !ports.has(key) &&
+      !transfers.has(key)
+    )
       await update(key, "failed", {
         error: j.native ? "ERR_COMPANION_DISCONNECTED" : "ERR_DOWNLOAD_FAILED",
       });
@@ -127,9 +134,13 @@ function turboStats(v) {
 }
 // An older Companion closes on fields it does not know. Tell that apart from a missing one.
 const controls = ["pause", "resume", "cancel"];
+let companionVersion = "",
+  companionJoins = false;
 async function companionProblem() {
   try {
     const r = await chrome.runtime.sendNativeMessage(host, { action: "ping" });
+    companionVersion = /^\d+(\.\d+){1,3}$/.test(r?.version) ? r.version : "";
+    companionJoins = r?.join === true;
     if (r?.ok) return r.control ? "" : "ERR_COMPANION_UPDATE";
   } catch {
     warn("ERR_COMPANION_DISCONNECTED");
@@ -167,7 +178,12 @@ function sendNative(key, x, quality, tab, title, options) {
           reject(Error("ERR_COMPANION_DISCONNECTED"));
           return;
         }
-        if (!r.oneClick || !r.control) {
+        // Companions before 1.11 cannot leave the audio track out.
+        if (
+          !r.oneClick ||
+          !r.control ||
+          (options.audio === "none" && !r.videoOnly)
+        ) {
           finished = true;
           port.disconnect();
           ports.delete(key);
@@ -238,7 +254,8 @@ function sendNative(key, x, quality, tab, title, options) {
         return;
       }
       if (r?.state === "queued") {
-        if (!finished) return;
+        // The files of a merge are gone or kept by the extension.
+        if (!finished || options.join) return;
         finished = false;
         update(key, "queued", { native: true, quality }).catch(() =>
           warn("ERR_STORAGE_FAILED"),
@@ -247,7 +264,12 @@ function sendNative(key, x, quality, tab, title, options) {
       }
       if (!r || !Object.hasOwn(labels, r.state) || r.state === "external")
         return;
+      // The download itself is already over when two files are merged.
+      if (options.join && ["analyzing", "downloading"].includes(r.state))
+        return;
       finished = !active(r.state);
+      if (options.join && ["completed", "cancelled"].includes(r.state))
+        options.joined().catch(() => warn("ERR_FILE_WRITE"));
       if (finished)
         Live.app(
           tab,
@@ -268,6 +290,8 @@ function sendNative(key, x, quality, tab, title, options) {
         tracks: trackStates(r.stats, job.tracks, r.state, failure?.track),
         error: failure?.code || null,
         failure,
+        // A failed merge leaves both files for another try.
+        ...(options.join && { apart: r.state === "failed" }),
       })).catch(() => warn("ERR_STORAGE_FAILED"));
     });
     port.onDisconnect.addListener(() => {
@@ -291,6 +315,8 @@ function sendNative(key, x, quality, tab, title, options) {
           () => warn("ERR_STORAGE_FAILED"),
         );
     });
+    if (options.join)
+      return port.postMessage({ action: "join", ...options.join, title });
     port.postMessage({
       action: "download",
       url: x.url,
@@ -420,12 +446,38 @@ async function exportSubtitles(x, m) {
   }
   return rows.map(({ error }) => ({ error }));
 }
+// Chrome keeps the partial file and asks for the rest with If-Range, so a file
+// that changed on the server starts again. The address stays as it was.
+async function resumeDownload(key, x, last) {
+  if (last?.state !== "failed" || !last.downloadId) return false;
+  if (last.error === "ERR_ACCESS_DENIED") return false;
+  const [d] = await chrome.downloads.search({ id: last.downloadId });
+  if (d?.state !== "interrupted" || !d.canResume || d.url !== x.url)
+    return false;
+  try {
+    await chrome.downloads.resume(d.id);
+  } catch {
+    return false;
+  }
+  await step(key, "download", "started", {});
+  await update(key, "downloading", { downloadId: d.id });
+  await syncDownload(key, await jobFor(key));
+  return true;
+}
 async function start(x, m) {
   const key = "job:" + x.id;
+  // A Companion that has just finished needs a moment to close.
+  for (
+    let i = 0;
+    i < 30 && ports.has(key) && !active((await jobFor(key))?.state);
+    i++
+  )
+    await new Promise((r) => setTimeout(r, 100));
   if (active((await jobFor(key))?.state) || running.has(key) || ports.has(key))
     throw Error("ERR_BUSY");
   running.add(key);
   try {
+    const last = await jobFor(key);
     await update(key, "queued", {
       native: stream(x),
       tab: m.tab,
@@ -447,7 +499,8 @@ async function start(x, m) {
       const audio = m.audio || "auto";
       if (audio !== "auto" && !x.analysis?.audios?.some((v) => v.id === audio))
         throw Error("ERR_AUDIO_NOT_FOUND");
-      const { threads, nameQuality, mkv } = await L.get({
+      const { threads, nameQuality, mkv, autoMerge } = await L.get({
+        autoMerge: true,
         threads: 8,
         nameQuality: false,
         mkv: false,
@@ -455,10 +508,12 @@ async function start(x, m) {
       return await sendNative(key, x, m.quality, m.tab, movieTitle(m.title), {
         threads: [4, 8, 16].includes(threads) ? String(threads) : "8",
         naming: nameQuality ? "quality" : "title",
-        audio,
+        audio: autoMerge ? audio : "none",
         container: mkv ? "mkv" : "mp4",
       });
     }
+    if (x.drive) return await startDrive(key, x, m);
+    if (!isSub(x) && (await resumeDownload(key, x, last))) return;
     if (!isSub(x)) await checkVideo(x.url);
     let url = x.url;
     if (m.srt) {
@@ -492,6 +547,7 @@ async function start(x, m) {
     await update(key, code === "ERR_CANCELLED" ? "cancelled" : "failed", {
       error: code,
     });
+    Suggest.tell(m.tab);
     throw e;
   } finally {
     running.delete(key);
@@ -571,6 +627,7 @@ async function analyze(x, tab, parsed) {
     await S.set({ [k]: data });
     await badge(tab, data.items.filter((y) => !isSub(y) && !y.group).length);
   });
+  Suggest.tell(tab);
   return analysis;
 }
 // Requests are accepted only from this extension's popup. URLs come from observed responses.
@@ -579,14 +636,20 @@ async function handle(m) {
     throw Error("ERR_INVALID_MEDIA_URL");
   if (["traceStart", "traceClear", "diagnose"].includes(m.action))
     return diagnostic(m);
+  if (["scan", "analyze", "download", "subtitles"].includes(m.action)) {
+    const page = await chrome.tabs.get(m.tab).catch(() => null);
+    if (providerOf(page?.url))
+      throw Error("ERR_PROVIDER_OFFICIAL_OFFLINE_ONLY");
+  }
   if (m.action === "scan") return scanPlayers(m.tab);
   if (m.action === "ping") {
     const code = await companionProblem();
     // The popup asks once per browser session while everything works.
     await S.set({ companion: !code });
     if (code) throw Error(code);
-    return true;
+    return { version: companionVersion };
   }
+  if (m.action === "links") return collectLinks(m.tab);
   if (m.action === "clear") return clearTab(m.tab);
   if (m.action === "merge") return openMerge();
   if (m.action === "disable") {
@@ -634,6 +697,10 @@ async function handle(m) {
       kind: x.type.toUpperCase(),
       blocked: messages.ERR_DRM_PROTECTED,
     });
+  if (m.action === "drive" && x.drive) {
+    const { url, ...access } = await checkDrive(x, m.tab);
+    return access;
+  }
   if (m.action === "subtitles") return exportSubtitles(x, m);
   if (m.action === "download") {
     if (
@@ -651,20 +718,29 @@ async function handle(m) {
     const j = await jobFor("job:" + x.id);
     const port = ports.get("job:" + x.id);
     if (port && active(j?.state)) return port.postMessage({ action: m.action });
-    if (m.action !== "cancel") throw Error("ERR_COMPANION_DISCONNECTED");
+    if (
+      m.action === "cancel" &&
+      active(j?.state) &&
+      stopTransfer("job:" + x.id)
+    )
+      return;
     if (j?.downloadId && active(j.state))
-      return chrome.downloads.cancel(j.downloadId);
+      return chrome.downloads[m.action](j.downloadId);
+    if (m.action !== "cancel") throw Error("ERR_COMPANION_DISCONNECTED");
   }
   throw Error("ERR_UNSUPPORTED_FORMAT");
 }
 chrome.runtime.onMessage.addListener((m, s, reply) => {
+  if (m?.discover) return false;
+  const page = s.url?.replace(/#\d+$/, "");
   const manager =
     s.url?.split("#")[0] === chrome.runtime.getURL("servers.html");
   const guide =
-    m?.action === "ping" && s.url === chrome.runtime.getURL("setup.html");
+    ["ping", "links"].includes(m?.action) &&
+    s.url === chrome.runtime.getURL("setup.html");
   if (
     s.id !== chrome.runtime.id ||
-    (!manager && !guide && s.url !== chrome.runtime.getURL("index.html"))
+    (!manager && !guide && page !== chrome.runtime.getURL("index.html"))
   )
     return false;
   if (m?.batch && !manager) return false;

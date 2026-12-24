@@ -1,10 +1,10 @@
 const el = (id) => document.getElementById(id);
 let checking = false;
-async function check() {
+async function check(quiet) {
   if (checking) return;
-  checking = el("check").disabled = true;
-  el("result").className = "";
-  el("result").textContent = "Đang kiểm tra…";
+  checking = true;
+  if (!quiet) el("result").className = "";
+  if (!quiet) el("result").textContent = "Đang kiểm tra…";
   const r = await chrome.runtime
     .sendMessage({ action: "ping", tab: 0 })
     .catch(() => null);
@@ -14,7 +14,7 @@ async function check() {
     : messages[r?.error] || messages.ERR_COMPANION_DISCONNECTED;
   el("companion").classList.toggle("ok", !!r?.ok);
   el("check").textContent = r?.ok ? "Kiểm tra lại" : "Kiểm tra kết nối";
-  checking = el("check").disabled = false;
+  checking = false;
 }
 async function pinned() {
   const on = (await chrome.action.getUserSettings()).isOnToolbar;
@@ -23,9 +23,21 @@ async function pinned() {
 }
 function refresh() {
   pinned().catch(() => {});
-  if (!el("companion").classList.contains("ok")) check();
+  if (!el("companion").classList.contains("ok")) check(true);
 }
-el("check").onclick = check;
+el("saveLinks").onclick = async () => {
+  const r = await chrome.runtime
+    .sendMessage({ action: "links", tab: 0 })
+    .catch(() => null);
+  if (r?.ok) saveTxt("VSD-Links", r.data.text);
+  el("linksResult").textContent = r?.ok
+    ? "Đã lưu " + r.data.count + " link vào Downloads."
+    : messages.ERR_STORAGE_FAILED;
+};
+el("check").onclick = () => check(false);
 // The user leaves to press the button in the Companion and then comes back.
 addEventListener("focus", refresh);
+setInterval(() => {
+  if (!document.hidden) refresh();
+}, 3000);
 refresh();

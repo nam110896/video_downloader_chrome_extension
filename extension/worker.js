@@ -1,4 +1,12 @@
-importScripts("shared.js", "analysis.js", "subtitles.js", "tasks.js");
+importScripts(
+  "shared.js",
+  "provider.js",
+  "analysis.js",
+  "subtitles.js",
+  "tasks.js",
+  "adapters.js",
+  "drive-formats.js",
+);
 const S = chrome.storage.session,
   L = chrome.storage.local;
 const mimeMap = {
@@ -70,7 +78,9 @@ function serialize(fn) {
   });
   return result;
 }
-function badge(id, count) {
+async function badge(id, count) {
+  const { badge: shown } = await L.get({ badge: true });
+  if (!shown) count = 0;
   return chrome.action
     .setBadgeText({ tabId: id, text: count ? String(count) : "" })
     .catch(() => warn("Tab closed"));
@@ -125,7 +135,14 @@ function flush(id) {
       segments.every((s) => old.segments?.includes(s))
     )
       return;
-    const value = { items, frames, segments, time: Date.now() };
+    const { names } = old;
+    const value = {
+      items,
+      frames,
+      segments,
+      ...(names && { names }),
+      time: Date.now(),
+    };
     try {
       await S.set({ [key]: value });
     } catch {
@@ -140,6 +157,7 @@ function flush(id) {
       await S.set({ [key]: value });
     }
     await badge(id, items.filter((x) => !isSub(x) && !x.group).length);
+    if (batch.items.size) Suggest.tell(id);
   });
 }
 function flushAll() {
@@ -160,6 +178,9 @@ function detect(d) {
   const id = d.tabId;
   if (id < 0) return "noTab";
   if (d.type === "main_frame") clearTab(id);
+  // Media of these services is never listed.
+  if (providerOf(d.type === "main_frame" ? d.url : d.initiator))
+    return "provider";
   if (d.statusCode < 200 || d.statusCode >= 300) return "http";
   if (d.url.length > 16384) return "invalid";
   const u = new URL(d.url);
@@ -225,6 +246,7 @@ function detect(d) {
     size,
     frame: d.frameId,
     parent: d.parentFrameId,
+    at: Date.now(),
     lang: languageTag(header("content-language")),
     vi:
       /^vi\b/i.test(header("content-language")) ||
@@ -243,7 +265,7 @@ function onResponse(d) {
     warn("ERR_INVALID_MEDIA_URL");
   }
   reportResponse(d, reason);
-  Live.observe(d, reason, d.statusCode);
+  if (reason !== "provider") Live.observe(d, reason, d.statusCode);
 }
 chrome.webRequest.onResponseStarted.addListener(onResponse, urls, [
   "responseHeaders",
@@ -251,6 +273,7 @@ chrome.webRequest.onResponseStarted.addListener(onResponse, urls, [
 chrome.tabs.onRemoved.addListener((id) => {
   expireTrace(id);
   Live.clear(id);
+  Suggest.forget(id);
   clearTab(id, true);
 });
 function alarm() {
@@ -285,5 +308,11 @@ chrome.alarms.onAlarm.addListener(() =>
     }
   }),
 );
-importScripts("player.js", "downloads.js");
+importScripts(
+  "suggest.js",
+  "player.js",
+  "downloads.js",
+  "drive.js",
+  "links.js",
+);
 if (chrome.offscreen) importScripts("capture-worker.js");

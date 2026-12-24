@@ -118,7 +118,8 @@ h1 {
 }
 button,
 input,
-select {
+select,
+textarea {
   font:
     600 13px/1.35 "Segoe UI",
     Arial,
@@ -141,6 +142,7 @@ select {
   padding-block: 0;
 }
 select,
+textarea,
 input {
   background: var(--card);
   border-color: var(--line);
@@ -401,4 +403,52 @@ summary::before {
 }
 [open] > summary::before {
   content: "▾  ";
+}
+article h2 {
+  font-size: 15px;
+  margin: 0;
+  text-wrap: balance;
+}
+#prefs {
+  overflow-y: auto;
+  flex: 0 1 auto;
+  min-height: 90px;
+  scrollbar-width: thin;
+}
+#prefs details {
+  margin: 4px 0 8px;
+}
+#prefs summary {
+  font-size: 13px;
+  color: var(--ink);
+  margin-bottom: 6px;
+}
+#prefs label select {
+  max-width: 190px;
+}
+input[type="number"] {
+  width: 76px;
+}
+.tall {
+  display: block;
+  margin-top: 9px;
+}
+textarea {
+  display: block;
+  width: 100%;
+  margin-top: 5px;
+  resize: vertical;
+  font-weight: 400;
+}
+article > video {
+  display: block;
+  width: 100%;
+  max-height: 240px;
+  margin-top: 9px;
+  border-radius: 9px;
+  background: black;
+}
+#saveLinks {
+  width: 100%;
+  margin-bottom: 6px;
 }

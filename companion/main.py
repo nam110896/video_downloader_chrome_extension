@@ -1,12 +1,13 @@
 import json, os, re, struct, sys, threading, time, unicodedata
 from pathlib import Path
 from urllib.parse import urlsplit
-from engine import combine, convert_recording, mismatch, pairs, save, Problem, tool, vacant
+from engine import combine, convert_recording, facts, mismatch, pairs, save, Problem, tool, vacant
 from PySide6.QtCore import QThread, Signal, QSettings, Qt, QStandardPaths, QTimer
 from PySide6.QtWidgets import (QApplication,QFileDialog,QLabel,
                                QMessageBox,QProgressBar,QPushButton,QVBoxLayout,QWidget)
 
 NAME='com.vsd.downloader'
+VERSION='1.12.0'
 ROOT=Path(sys.executable if getattr(sys,'frozen',False) else __file__).resolve().parent
 CONFIG=ROOT/(NAME+'.json')
 # Fixed by "key" in extension/manifest.json, so nobody has to copy it.
@@ -69,10 +70,24 @@ def read_message(f):
         data.extend(b)
     return json.loads(data)
 
+def local_pair(m):
+    """Two files that the extension has just saved in one folder."""
+    if set(m)!={'action','video','audio','title'} or not all(isinstance(v,str) and 0<len(v)<=4096 for v in m.values()) or len(m['title'])>400:
+        raise ValueError()
+    video,audio=Path(m['video']),Path(m['audio'])
+    if (video==audio or video.parent!=audio.parent or video.suffix.lower() not in ('.mp4','.webm') or
+        audio.suffix.lower() not in ('.m4a','.weba') or
+        any(not p.is_absolute() or str(p).startswith(('\\\\','//')) or p.is_symlink() or not p.is_file() for p in (video,audio))):
+        raise ValueError()
+    # A picture that MP4 cannot hold is stored as MKV. Nothing is re-encoded.
+    return dict(action='join',type='pair',title=m['title'],folder=video.parent,mkv=True,pairs=[(video,audio,m['title'])])
+
 def receive(f):
     m=read_message(f)
     if m in ({'action':'ping'},{'action':'merge'}):
         return m
+    if isinstance(m,dict) and m.get('action')=='join':
+        return local_pair(m)
     if (not isinstance(m,dict) or not {'action','url','type','quality'}<=set(m)<={'action','url','type','quality','title','threads','naming','audio','container'} or
         not all(isinstance(v,str) for v in m.values()) or m['action']!='download' or
         m['type'] not in ('hls','dash') or len(m['quality'])>256 or len(m.get('title',''))>400 or
@@ -140,7 +155,7 @@ class Task(QThread):
         done=0
         for n,(video,audio,title) in enumerate(self.job['pairs'],1):
             self.job['current']=title
-            step=lambda p,text:self.progress.emit(p,f"{n}/{len(self.job['pairs'])} • {text}")
+            step=self.progress.emit if 'title' in self.job else lambda p,text:self.progress.emit(p,f"{n}/{len(self.job['pairs'])} • {text}")
             self.dest=combine(video,audio,auto_destination(title,self.job['folder']),step,self.isInterruptionRequested,self.quality.emit,self.job['mkv'])
             done+=1;self.job['done']=done
         self.progress.emit(100,'Hoàn tất')
@@ -227,7 +242,8 @@ class Window(QWidget):
 
     def start_auto(self):
         try:
-            self.begin(auto_destination(self.job['title']))
+            title,folder=self.job['title'],self.job.get('folder')
+            self.begin(auto_destination(title,folder) if folder else auto_destination(title))
         except (OSError,Problem):
             self.publish_diagnostic(dict(stage='download',status=0,code='storage'))
             self.publish('failed',error=UNKNOWN)
@@ -370,9 +386,14 @@ class Home(QWidget):
         except Exception:
             QMessageBox.warning(self,'VSD','Không thực hiện được. Kiểm tra quyền ghi thư mục và giải nén lại toàn bộ tệp ZIP.')
 
+    def begin(self):
+        """Opening the Companion is enough. A copy in another folder takes over."""
+        if not connected():
+            self.act(self.link)
+
     def link(self):
         connect();self.refresh()
-        self.note.setText('Xong. Quay lại Chrome, mở video rồi bấm biểu tượng tiện ích. Đừng di chuyển thư mục này; nếu có, hãy bấm Kết nối lại.')
+        self.note.setText('Xong. Quay lại Chrome, mở video rồi bấm biểu tượng tiện ích. Đừng di chuyển thư mục này. Nếu đã di chuyển, chỉ cần mở lại Companion.exe.')
 
     def unlink(self):
         disconnect();self.refresh();self.note.setText('Đã gỡ kết nối.')
@@ -399,14 +420,19 @@ def choose_pairs(parent=None):
     if not found:
         QMessageBox.warning(parent,'VSD','Chưa tìm thấy cặp nào để ghép.\n'+(skipped or 'Hãy chọn một tệp hình và một tệp tiếng.'))
         return None
-    lines=[]
+    lines=[];doubt=False
     for video,audio,title in found[:15]:
-        gap=mismatch(video,audio)
-        lines.append(f'• {title}\n   {video.name} + {audio.name}'+(f'\n   ⚠ Lệch nhau khoảng {gap} giây. Kiểm tra có đúng cặp không.' if gap else ''))
+        gap=mismatch(video,audio);(picture,a),(sound,b)=facts(video),facts(audio)
+        lines.append(f'• {title}\n   Hình: {video.name} ({picture})\n   Tiếng: {audio.name} ({sound})')
+        if gap:
+            lines.append(f'   ⚠ Lệch nhau khoảng {gap} giây. Kiểm tra có đúng cặp không.')
+        if a and b and a!=b:
+            lines.append(f'   ⚠ Tệp hình ghi ngôn ngữ {a}, tệp tiếng ghi {b}.')
+        doubt=doubt or bool(gap) or bool(a and b and a!=b)
     if len(found)>15:
         lines.append(f'… và {len(found)-15} cặp khác')
     text=f'Ghép {len(found)} cặp sau?\n'+'\n'.join(lines)+('\n\nBỏ qua:\n'+skipped if skipped else '')
-    if QMessageBox.question(parent,'VSD',text)!=QMessageBox.Yes:
+    if QMessageBox.question(parent,'VSD',text,QMessageBox.Yes|QMessageBox.No,QMessageBox.No if doubt else QMessageBox.Yes)!=QMessageBox.Yes:
         return None
     # Used only for a picture that MP4 cannot hold. Nothing is re-encoded.
     return Window(dict(type='pair',pairs=found,mkv=True))
@@ -414,7 +440,7 @@ def choose_pairs(parent=None):
 def main():
     app=QApplication([sys.argv[0]])
     if len(sys.argv)==1:
-        home=Home();home.show()
+        home=Home();home.show();QTimer.singleShot(0,home.begin)
         return app.exec()
     if sys.argv[1:]==['--connect']:
         connect()
@@ -424,7 +450,7 @@ def main():
     src,dst=streams()
     job=receive(src)
     tool('ffmpeg');tool('ffprobe')
-    payload=json.dumps(dict(ok=True,progress=True,turbo=True,multi=True,control=True,**({'oneClick':True} if 'title' in job else {}))).encode()
+    payload=json.dumps(dict(ok=True,progress=True,turbo=True,multi=True,control=True,videoOnly=True,join=True,version=VERSION,**({'oneClick':True} if 'title' in job else {}))).encode()
     dst.write(struct.pack('<I',len(payload))+payload);dst.flush()
     if job['action']=='ping':
         return 0
