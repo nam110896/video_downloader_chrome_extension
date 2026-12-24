@@ -77,7 +77,7 @@ const generic = {
       if (state === DRIVE.RESTRICTED) return is("ACCESS_DENIED");
       return is("UNKNOWN", true);
     }
-    if (job?.error === "ERR_ACCESS_DENIED") return is("ACCESS_DENIED");
+    if (refused(job?.error)) return is("ACCESS_DENIED");
     if (!stream(item)) return is("AVAILABLE", true);
     // The playlist is read only after a click.
     if (!item.analysis) return is("UNKNOWN", true);

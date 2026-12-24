@@ -1,4 +1,4 @@
-# Video Stream Downloader 1.12.1
+# Video Stream Downloader 1.13.0
 
 Tiện ích Chrome Manifest V3 có giao diện tiếng Việt, giúp tìm video và phụ đề rời trong tab đang phát mà không cần mở F12. Bạn chọn nguồn và bấm tải. Ứng dụng Windows đi kèm có thể ghép các luồng HLS/DASH được hỗ trợ thành MP4.
 
@@ -11,6 +11,12 @@ Tiện ích Chrome Manifest V3 có giao diện tiếng Việt, giúp tìm video 
 **Dùng:** mở trang có video, bấm phát, bấm biểu tượng tiện ích, bấm **Tải MP4**. Tệp nằm trong Downloads.
 
 **Nâng cấp từ 1.8.0 trở về trước:** gỡ tiện ích cũ trong Chrome rồi làm lại ba bước trên một lần, vì ID tiện ích đã được cố định. Các lựa chọn trong Cài đặt trở về mặc định.
+
+## Có gì mới trong 1.13.0
+
+- **Lỗi HTTP nói đúng điều máy chủ trả lời:** 401, 403, 404, 429 và 5xx có mã riêng. Ứng dụng chỉ nêu nguyên nhân khi máy chủ hoặc địa chỉ xác nhận.
+- **Biết lỗi ở đâu:** playlist đầu tiên, playlist con hay đoạn nào, do tiện ích hay Companion đọc, kèm mã chẩn đoán.
+- **Báo cáo an toàn** trong Trợ giúp có thêm các thông tin trên, không chứa địa chỉ, token hay cookie.
 
 ## Sửa trong 1.12.1
 
@@ -225,7 +231,7 @@ Bảng đo một tab trong tối đa 10 phút kể cả lúc popup đóng. Dữ 
 
 - webRequest và quyền HTTP/HTTPS trên mọi trang giúp nhận diện phản hồi ở trang chính, iframe và CDN, kể cả tên tệp thiếu đuôi. Có thể giới hạn quyền theo trang trong Chrome, nhưng CDN và iframe cũng cần quyền. activeTab lấy tiêu đề khi mở popup. downloads lưu tệp trực tiếp. nativeMessaging kết nối ứng dụng đã đăng ký. storage và alarms lưu cấu hình và dọn nguồn tạm.
 - Chọn vùng sẽ tạm hiển thị lớp kéo chuột trên trang. Không cần F12, không ghi cookie hay Authorization. Chỉ tải khi bấm. URL đầy đủ có thể chứa mã tạm, được lưu trong storage.session và có thể vào lịch sử tải mặc định của Chrome. Không chia sẻ URL riêng tư. Tắt tự phát hiện để xóa nguồn. Mặc định tối đa 200 mục/tab, dọn sau 60 phút không có nguồn mới, kiểm tra mỗi 5 phút. Chỉ giữ tối đa 40 dấu hiệu loại đoạn theo khung và máy chủ mỗi tab, không lưu URL từng đoạn.
-- Không hỗ trợ giải mã, vượt đăng nhập hay khôi phục token. 401/403 thường cần phát lại hoặc dùng tính năng tải của nhà cung cấp. Không giả mạo thông tin truy cập. Companion chỉ chấp nhận nguồn công khai HTTP/HTTPS cổng chuẩn, ghim IP sau kiểm tra DNS (thử tối đa ba địa chỉ đã kiểm tra, giữ kết nối giữa các đoạn), từ chối chuyển hướng và dùng FFmpeg trên dữ liệu cục bộ. Phần Chrome lọc theo IP phản hồi và dùng trình tải Chrome nên không đảm bảo chặn mọi thay đổi DNS hoặc chuyển hướng sau khi quét. Chỉ sử dụng nguồn đáng tin cậy.
+- Không hỗ trợ giải mã, vượt đăng nhập hay khôi phục token. 401/403 không được gửi lại; ứng dụng chỉ nêu nguyên nhân khi máy chủ xác nhận. Không giả mạo thông tin truy cập. Companion chỉ chấp nhận nguồn công khai HTTP/HTTPS cổng chuẩn, ghim IP sau kiểm tra DNS (thử tối đa ba địa chỉ đã kiểm tra, giữ kết nối giữa các đoạn), từ chối chuyển hướng và dùng FFmpeg trên dữ liệu cục bộ. Phần Chrome lọc theo IP phản hồi và dùng trình tải Chrome nên không đảm bảo chặn mọi thay đổi DNS hoặc chuyển hướng sau khi quét. Chỉ sử dụng nguồn đáng tin cậy.
 
 ## Giới hạn bản này
 
@@ -280,4 +286,4 @@ Bản này dùng worker.js cho sự kiện và bộ nhớ phiên, analysis.js ch
 | Companion chưa kết nối | Đảm bảo đã giải nén đầy đủ, mở Companion.exe, phần mềm tự kết nối. Sau khi di chuyển thư mục, mở lại một lần. |
 | Video không có tiếng | Chọn playlist HLS chính nếu nguồn có âm thanh tách riêng. |
 | Không có phụ đề rời | Bật phụ đề trong trình phát rồi quét lại. Chữ đã nằm trong hình ảnh sẽ không có tệp riêng. |
-| Máy chủ từ chối (HTTP 401/403) | Nguồn cần phiên truy cập của trang. Tiện ích không gửi cookie, không tự thử lại và không vượt xác minh. Hãy dùng chức năng tải của nhà cung cấp. |
+| Máy chủ từ chối (HTTP 401/403) | Chưa đủ để biết nguyên nhân. Mở Trợ giúp, bấm Xuất báo cáo an toàn để xem giai đoạn và nơi tải. Ứng dụng không gửi cookie, không gửi lại và không vượt xác minh. |
