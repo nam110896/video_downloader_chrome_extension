@@ -1,0 +1,64 @@
+html {
+  width: 100%;
+  min-width: 0;
+}
+body {
+  max-width: 840px;
+  max-height: none;
+  margin: 4vh auto;
+  padding: 12px;
+}
+header {
+  border-radius: 16px;
+  flex-wrap: wrap;
+}
+header div {
+  min-width: 200px;
+}
+#episode {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 13px;
+  color: #bcdfef;
+}
+#scanAll {
+  color: var(--ink);
+}
+p {
+  font-size: 14px;
+  line-height: 1.6;
+}
+article {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 10px;
+  padding: 18px;
+}
+article .row,
+article small {
+  grid-column: 2;
+  margin: 0;
+}
+article label {
+  margin: 0;
+  align-items: center;
+  gap: 8px;
+  justify-content: start;
+}
+article small {
+  white-space: normal;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+input {
+  min-height: 0;
+  width: 20px;
+  height: 20px;
+  accent-color: #007361;
+}
+#message {
+  font-weight: 600;
+  color: var(--accent);
+}

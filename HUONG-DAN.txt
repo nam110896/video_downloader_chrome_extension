@@ -1,0 +1,34 @@
+VIDEO STREAM DOWNLOADER 1.15.4 - CÀI ĐẶT
+
+1. Giải nén toàn bộ tệp ZIP vào một thư mục cố định, ví dụ D:\VideoDownloader.
+   Không chạy trực tiếp trong cửa sổ ZIP.
+
+2. Nhấp đúp Windows\Companion.exe. Phần mềm tự kết nối với Chrome.
+   Không di chuyển thư mục sau đó. Nếu đã di chuyển, mở lại Companion.exe.
+   (Gói Chrome không có thư mục Windows. Khi đó bỏ qua bước này.)
+
+3. Mở Chrome, vào chrome://extensions
+   - Bật "Chế độ dành cho nhà phát triển" ở góc phải trên.
+   - Bấm "Tải tiện ích đã giải nén" và chọn thư mục extension.
+   Trang hướng dẫn sẽ tự mở và kiểm tra kết nối.
+
+SỬ DỤNG
+   Mở trang có video, bấm phát, bấm icon tải ở góc phải trên của video,
+   hoặc bấm biểu tượng tiện ích rồi bấm "Tải MP4".
+   Lưu mọi link tìm được: Cài đặt, bấm "Lưu danh sách link (TXT)".
+
+NÂNG CẤP TỪ BẢN CÓ ID CỐ ĐỊNH (không cần xóa tiện ích)
+   1. Đóng cửa sổ Companion.
+   2. Giải nén gói mới, thay toàn bộ hai thư mục extension và Windows tại chỗ cũ (sao lưu trước).
+   3. Ở chrome://extensions, bấm nút mũi tên tròn (Tải lại) tại tiện ích.
+   4. Tải lại các tab đang mở.
+   Cài đặt và kết nối được giữ nguyên. Nếu giải nén vào thư mục MỚI, mở
+   Companion.exe trong thư mục đó một lần.
+   Quay lại bản cũ: làm như trên với gói cũ.
+
+NÂNG CẤP TỪ 1.8.0 TRỞ VỀ TRƯỚC
+   Bấm Xóa tại tiện ích cũ, rồi làm lại 3 bước cài đặt. Chỉ cần một lần.
+
+GỠ
+   Mở Companion.exe, bấm "Gỡ kết nối với Chrome", gỡ tiện ích trong Chrome
+   rồi xóa thư mục.

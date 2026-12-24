@@ -1,0 +1,393 @@
+// Real Chromium with the real Companion. Facebook host names are
+// mapped to this machine, so no real service is contacted.
+const { workerOf } = require("./worker.cjs");
+const { chromium } = require("playwright"),
+  fs = require("fs"),
+  os = require("os"),
+  path = require("path"),
+  https = require("https"),
+  assert = require("node:assert/strict"),
+  { execFileSync } = require("child_process");
+const root = path.resolve(__dirname, "..");
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vsd-facebook-")),
+  ext = dir + "/ext",
+  out = dir + "/out",
+  profile = dir + "/profile";
+fs.cpSync(root + "/extension", ext, { recursive: true });
+fs.mkdirSync(out);
+fs.mkdirSync(profile + "/Default", { recursive: true });
+fs.writeFileSync(
+  profile + "/Default/Preferences",
+  JSON.stringify({
+    download: { default_directory: out, prompt_for_download: false },
+  }),
+);
+const worker = fs.readFileSync(ext + "/worker.js", "utf8");
+assert(worker.includes("!publicIP(d.ip)"));
+// Isolated test copy only: allow the loopback fixture.
+fs.writeFileSync(
+  ext + "/worker.js",
+  worker.replace("!publicIP(d.ip)", "d.ip!=='127.0.0.1'"),
+);
+// Let the test see the icon on the page.
+const pageScript = fs.readFileSync(ext + "/discover.js", "utf8");
+assert(pageScript.includes('mode: "closed"'));
+fs.writeFileSync(
+  ext + "/discover.js",
+  pageScript.replace('mode: "closed"', 'mode: "open"'),
+);
+// The Companion as Chrome starts it.
+const NAME = "com.vsd.downloader",
+  ORIGIN = "chrome-extension://cbblclpbkjhklelfkfdakfafeghojgll/";
+fs.cpSync(root + "/companion", dir + "/companion", { recursive: true });
+fs.writeFileSync(
+  dir + "/companion/" + NAME + ".json",
+  JSON.stringify({ allowed_origins: [ORIGIN] }),
+);
+fs.writeFileSync(
+  dir + "/host.sh",
+  `#!/bin/sh\nexport QT_QPA_PLATFORM=offscreen\nexec ${process.env.PYTHON || "python3"} ${dir}/companion/main.py "$@"\n`,
+  { mode: 0o755 },
+);
+const native = profile + "/NativeMessagingHosts/" + NAME + ".json";
+fs.mkdirSync(path.dirname(native));
+const connect = () =>
+  fs.writeFileSync(
+    native,
+    JSON.stringify({
+      name: NAME,
+      description: "test",
+      type: "stdio",
+      path: dir + "/host.sh",
+      allowed_origins: [ORIGIN],
+    }),
+  );
+connect();
+const make = (name, args) => {
+  execFileSync("ffmpeg", [
+    ...("-loglevel error " + args).split(" "),
+    dir + "/" + name,
+  ]);
+  return fs.readFileSync(dir + "/" + name);
+};
+execFileSync(
+  "openssl",
+  [
+    ..."req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=fixture".split(" "),
+    "-keyout",
+    dir + "/key.pem",
+    "-out",
+    dir + "/cert.pem",
+  ],
+  { stdio: "ignore" },
+);
+const files = {
+  // One Facebook video as its player reads it: picture and sound apart.
+  clipv: make(
+    "clipv.mp4",
+    "-f lavfi -i testsrc2=s=640x360:r=10:d=8 -c:v libx264 -preset ultrafast -movflags +dash+global_sidx -frag_duration 1000000",
+  ),
+  clipa: make(
+    "clipa.mp4",
+    "-f lavfi -i sine=d=8 -c:a aac -movflags +dash+global_sidx -frag_duration 1000000",
+  ),
+  clip: make(
+    "clip.webm",
+    "-f lavfi -i testsrc2=s=640x360:r=10:d=8 -c:v libvpx -deadline realtime -cpu-used 8",
+  ),
+  fb: make(
+    "c.webm",
+    "-f lavfi -i testsrc2=s=640x360:r=10:d=12 -f lavfi -i sine=d=12 -c:v libvpx -deadline realtime -cpu-used 8 -c:a libopus",
+  ),
+};
+const log = [];
+const fb = (name, v) =>
+  `https://video-a.xx.fbcdn.net/v/${name}.mp4?efg=` +
+  encodeURIComponent(Buffer.from(JSON.stringify(v)).toString("base64"));
+const posts = [
+  ["Lan Nguyễn", "Cách nấu phở bò", "1111111111111"],
+  ["Minh Trần", "Sửa xe đạp", "2222222222222"],
+];
+const facebook = `<!doctype html><meta charset=utf-8><title>(3) Facebook</title><style>video{width:500px;height:281px;display:block}</style>${posts
+  .map(
+    ([who, text, id], i) =>
+      `<div role=article><h3><a href="/u">${who}</a></h3><div data-ad-preview=message>${text}</div><a href="/watch/?v=${id}">x</a><video muted src="${fb("p" + i, { video_id: id, duration_s: 12, vencode_tag: "progressive_h264-basic-gen2_720p" })}"></video></div>`,
+  )
+  .join("")}<script>
+  fetch("${fb("sound", { video_id: posts[0][2], duration_s: 12, vencode_tag: "dash_ln_heaac_vbr3_audio" })}");
+  fetch("${fb("lost", { video_id: "3333333339876", duration_s: 75, vencode_tag: "dash_h264_1080p" })}&bytestart=0&byteend=99");</script>`;
+const track = (name, tag) =>
+  fb(name, { video_id: "4444444445595", duration_s: 8.1, vencode_tag: tag }) +
+  "&oh=KEEP%2BME&oe=7FFFFFFF";
+const clip = [
+  track("clipv", "dash_h264-basic-gen2_360p"),
+  track("clipa", "dash_ln_heaac_vbr3_audio"),
+];
+// The player reads both files in pieces and shows them through a blob.
+const reel = `<!doctype html><meta charset=utf-8><title>Facebook</title><style>video{width:500px;height:281px;display:block}</style>
+  <div role=article><h3><a href="/u">Triệu Nhung</a></h3><div data-ad-preview=message>Bướm và hoa</div><video muted></video></div><script>(async()=>{
+  for (const u of ${JSON.stringify(clip)}) for (const r of ["&bytestart=0&byteend=899","&bytestart=900&byteend=4000"]) await fetch(u+r);
+  const v=document.querySelector("video"),m=new MediaSource();v.src=URL.createObjectURL(m);await new Promise(r=>m.onsourceopen=r);
+  const b=m.addSourceBuffer('video/webm; codecs="vp8"');b.appendBuffer(await (await fetch("/clip.bin")).arrayBuffer());await new Promise(r=>b.onupdateend=r);m.endOfStream();})()</script>`;
+const server = https.createServer(
+  {
+    key: fs.readFileSync(dir + "/key.pem"),
+    cert: fs.readFileSync(dir + "/cert.pem"),
+  },
+  (req, res) => {
+    const host = req.headers.host.split(":")[0];
+    const u = new URL(req.url, "https://" + host);
+    log.push({ host, url: u.href, range: req.headers.range || "" });
+    res.setHeader(
+      "Access-Control-Allow-Origin",
+      req.headers.origin || "https://www.facebook.com",
+    );
+    res.setHeader("Access-Control-Allow-Credentials", "true");
+    const send = (type, body, status = 200) => {
+      res.writeHead(status, { "Content-Type": type });
+      res.end(body);
+    };
+    const ranged = (data, type) => {
+      const r = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range || "");
+      const from = r ? +r[1] : 0,
+        to = r && r[2] ? Math.min(+r[2], data.length - 1) : data.length - 1;
+      res.writeHead(r ? 206 : 200, {
+        "Content-Type": type,
+        "Content-Length": to - from + 1,
+        ...(r ? { "Content-Range": `bytes ${from}-${to}/${data.length}` } : {}),
+      });
+      const body = data.subarray(from, to + 1);
+      return res.end(body);
+    };
+    if (u.pathname === "/clip.bin")
+      return send("application/octet-stream", files.clip);
+    if (host === "www.facebook.com")
+      return send(
+        "text/html;charset=utf-8",
+        u.pathname === "/clip" ? reel : facebook,
+      );
+    const half = u.pathname.match(/(clip[va])\.mp4$/)?.[1];
+    if (half) {
+      const type = half === "clipa" ? "audio/mp4" : "video/mp4";
+      const [from, to] = ["bytestart", "byteend"].map((k) =>
+        Number(u.searchParams.get(k)),
+      );
+      if (to) return send(type, files[half].subarray(from, to + 1));
+      return ranged(files[half], type);
+    }
+    if (host.endsWith("fbcdn.net")) return ranged(files.fb, "video/mp4");
+    send("text/plain", "no", 404);
+  },
+);
+const done = [];
+(async () => {
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const ctx = await chromium.launchPersistentContext(profile, {
+    channel: "chromium",
+    executablePath: process.env.CHROMIUM || undefined,
+    headless: true,
+    ignoreHTTPSErrors: true,
+    viewport: { width: 900, height: 760 },
+    env: { ...process.env, LC_ALL: "C.UTF-8" },
+    args: [
+      "--no-sandbox",
+      "--no-proxy-server",
+      "--ignore-certificate-errors",
+      "--autoplay-policy=no-user-gesture-required",
+      "--host-resolver-rules=MAP * 127.0.0.1:" + server.address().port,
+      "--disable-extensions-except=" + ext,
+      "--load-extension=" + ext,
+    ],
+  });
+  try {
+    const sw = await workerOf(ctx);
+    // Let Chrome name the files itself, as it does for a user.
+    const control = await ctx.newCDPSession(ctx.pages()[0]);
+    await control.send("Browser.setDownloadBehavior", { behavior: "default" });
+    const errors = [];
+    const open = async (url, wait = 1200) => {
+      const p = await ctx.newPage();
+      await p.goto(url);
+      await p.waitForTimeout(wait);
+      const id = await sw.evaluate(
+        async (u) => (await chrome.tabs.query({})).find((t) => t.url === u).id,
+        p.url(),
+      );
+      const ui = await ctx.newPage();
+      ui.on("pageerror", (e) => errors.push(e.message));
+      await ui.addInitScript(() => {
+        window.copied = [];
+        navigator.clipboard.writeText = async (t) => void copied.push(t);
+      });
+      await ui.goto(ORIGIN + "index.html#" + id);
+      await ui.locator("article").first().waitFor({ timeout: 8000 });
+      return { p, ui, id };
+    };
+    const saved = () => fs.readdirSync(out).sort();
+    const probe = (name) =>
+      JSON.parse(
+        execFileSync("ffprobe", [
+          ..."-v error -show_entries stream=codec_type,width,height -of json".split(
+            " ",
+          ),
+          out + "/" + name,
+        ]),
+      ).streams;
+
+    // Facebook: which post each source belongs to, and a preview.
+    const c = await open("https://www.facebook.com/", 2500);
+    await c.ui.waitForFunction(
+      () => items.length === 4 && names["1111111111111"],
+    );
+    const heads = await c.ui.evaluate(() =>
+      items.map((x) => titleOf(x)).sort(),
+    );
+    assert.deepEqual(heads, [
+      "Lan Nguyễn - Cách nấu phở bò",
+      "Lan Nguyễn - Cách nấu phở bò",
+      "Minh Trần - Sửa xe đạp",
+      "Video Facebook - 1 phút 15 giây - 9876",
+    ]);
+    await c.ui.evaluate(() => {
+      moreOpen = true;
+      render();
+    });
+    const text = await c.ui.locator("#list").innerText();
+    for (const re of [/Chỉ có tiếng/, /Chỉ có hình, không tiếng/, /720|640/])
+      assert.match(text, re);
+    const card = c.ui.locator("article").first();
+    await card.getByText("Xem thử", { exact: true }).click();
+    await c.ui.waitForFunction(
+      () => document.querySelector("article video")?.currentTime > 0.2,
+      {},
+      { timeout: 8000 },
+    );
+    await c.ui.evaluate(() => render());
+    await c.ui.waitForFunction(
+      () => !document.querySelector("article video").paused,
+    );
+    if (process.env.SHOTS)
+      await c.ui.screenshot({ path: process.env.SHOTS + "/fb.png" });
+    await card.getByText("Đóng xem thử", { exact: true }).click();
+    assert.equal(await c.ui.locator("video").count(), 0);
+    assert(await c.ui.evaluate(() => items.every((x) => !inParts(x))));
+    done.push("Facebook names and preview");
+
+    // A video that the player reads in pieces: one icon, one whole file.
+    const d = await open("https://www.facebook.com/clip", 2500);
+    const icon = d.p.locator("vsd-suggestions div:not([hidden])");
+    await icon.waitFor({ timeout: 8000 });
+    const place = await d.p.evaluate(() => {
+      const v = document.querySelector("video").getBoundingClientRect();
+      const b = document
+        .querySelector("vsd-suggestions")
+        .shadowRoot.querySelector("div")
+        .getBoundingClientRect();
+      return [v.right - b.right, b.top - v.top, b.width, b.height].map(
+        Math.round,
+      );
+    });
+    assert.deepEqual(place, [10, 10, 40, 40]);
+    assert(await icon.locator(".text").isHidden());
+    await icon.hover();
+    await icon.getByText("Tải video · Triệu Nhung - Bướm và hoa").waitFor();
+    if (process.env.SHOTS)
+      await d.p.screenshot({ path: process.env.SHOTS + "/icon.png" });
+    await d.ui.waitForFunction(() => items.length === 2);
+    assert.deepEqual(
+      (await d.ui.evaluate(() => items.map((x) => x.url))).sort(),
+      [...clip].sort(),
+    );
+    const post = d.ui.locator("article").first();
+    await post.getByText(/Hình và tiếng riêng, sẽ tự ghép/).waitFor();
+    const earlier = saved();
+    await post.getByRole("button", { name: /^Tải MP4$/ }).click();
+    await d.ui.getByText(/^✓ Đã tải xong/).waitFor({ timeout: 40000 });
+    const made = "Triệu Nhung - Bướm và hoa.mp4";
+    for (let i = 0; i < 50 && saved().length !== earlier.length + 1; i++)
+      await d.ui.waitForTimeout(100);
+    assert.deepEqual(
+      saved().filter((n) => !earlier.includes(n)),
+      [made],
+    );
+    assert.deepEqual(
+      probe(made).map((s) => [s.codec_type, s.height]),
+      [
+        ["video", 360],
+        ["audio", undefined],
+      ],
+    );
+    // Every frame can be read, not only the header.
+    execFileSync("ffmpeg", [
+      ..."-v error -xerror -i".split(" "),
+      out + "/" + made,
+      ..."-f null -".split(" "),
+    ]);
+    await d.p.bringToFront();
+    await icon.hover();
+    await icon.getByText(/^Đã tải xong · Triệu Nhung/).waitFor();
+    // A piece alone is refused instead of saved as a broken file.
+    const broken = await d.ui.evaluate(
+      (u) => checkVideo(u).catch((e) => e.message),
+      `${clip[0]}&bytestart=${files.clipv.indexOf("moof") - 4}&byteend=${files.clipv.length - 1}`,
+    );
+    assert.equal(broken, "ERR_ONLY_A_PIECE");
+    done.push("Facebook video in pieces, icon and merge");
+
+    // The list of links, from Settings and from the guide.
+    const take = async (page, press) => {
+      const before = saved();
+      await press();
+      let name;
+      for (let i = 0; i < 80 && !name; i++) {
+        await page.waitForTimeout(100);
+        name = saved().find(
+          (n) => /^VSD-Links.*\.txt$/.test(n) && !before.includes(n),
+        );
+      }
+      return fs.readFileSync(out + "/" + name, "utf8");
+    };
+    await c.ui.click("#settings");
+    if (process.env.SHOTS) {
+      await c.ui.screenshot({ path: process.env.SHOTS + "/settings.png" });
+    }
+    const list = await take(c.ui, () => c.ui.click("#saveLinks"));
+    assert(list.includes("facebook.com"));
+    assert(list.includes("Tên: Minh Trần - Sửa xe đạp"));
+    const guide = await ctx.newPage();
+    await guide.goto(ORIGIN + "setup.html");
+    const again = await take(guide, () => guide.click("#saveLinks"));
+    assert(again.includes("facebook.com"));
+    await guide.getByText(/^Đã lưu \d+ link/).waitFor();
+    // The error report still has no address.
+    const report = await c.ui.evaluate(async () => {
+      await inspect();
+      return reportText();
+    });
+    for (const word of ["fbcdn.net", "efg=", "Minh Trần"])
+      assert(!report.includes(word), word);
+    done.push("link list");
+    assert.deepEqual(errors, []);
+    assert.equal(
+      await sw.evaluate(
+        () => typeof transfers.size === "number" && transfers.size,
+      ),
+      0,
+    );
+    console.log("Browser: " + done.join(", ") + " OK");
+  } catch (e) {
+    console.error(
+      "Passed: " + done.join(", "),
+      "\nFiles:",
+      fs.readdirSync(out),
+    );
+    throw e;
+  } finally {
+    await ctx.close();
+    server.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+})().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

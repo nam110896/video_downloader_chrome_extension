@@ -1,0 +1,14 @@
+Portable runtime components (separate, replaceable binaries)
+CPython 3.12.10, PSF license, see LICENSE.txt and https://www.python.org/downloads/release/python-31210/
+PySide6 Essentials, shiboken6, Qt 6.8.3, LGPLv3. Only the required Qt modules are distributed.
+https://download.qt.io/archive/qt/6.8/6.8.3/single/
+https://download.qt.io/official_releases/QtForPython/pyside6/PySide6-6.8.3-src/
+You may replace these libraries and reverse engineer for debugging modifications.
+FFmpeg CLI 9.0.2 from imageio-ffmpeg 0.8.2 (GPL build)
+https://pypi.org/project/imageio-ffmpeg/0.8.2/
+https://ffmpeg.org/releases/
+FFprobe CLI from @ffprobe-installer/win32-x64 5.1.0
+https://www.npmjs.com/package/@ffprobe-installer/win32-x64
+https://github.com/FFmpeg/FFmpeg
+defusedxml 0.7.1 (PSF). See included distribution metadata.
+See accompanying license texts. Runtime binaries have their own licenses.

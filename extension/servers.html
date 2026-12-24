@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <title>Kiểm tra 3 server</title>
+    <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="servers.css" />
+  </head>
+  <body>
+    <header>
+      <div>
+        <h1>Kiểm tra 3 server</h1>
+        <span id="episode"></span>
+      </div>
+      <button id="scanAll">Quét 3 server</button>
+    </header>
+    <section>
+      <p>
+        Mở ba tab nền của cùng tập. Nếu video chưa phát, chọn Mở tab, bấm Play
+        trong trình phát rồi trở lại đây và quét lại. Trang có thể hiện quảng
+        cáo.
+      </p>
+      <div id="servers"></div>
+      <div class="row">
+        <button id="saveAll" class="primary" disabled>Tải nguồn đã chọn</button
+        ><button id="history">Lịch sử tải</button>
+      </div>
+      <p id="message" role="status"></p>
+      <p>
+        Chỉ tải video trực tiếp bạn được phép lưu. Kiểm tra thời lượng và độ
+        phân giải trước khi chọn. Tệp được lưu trong thư mục tải của Chrome và
+        có tên theo server. Nguồn giống hệt URL chỉ tải một lần. HLS/DASH cần
+        phân tích trong tab riêng.
+      </p>
+    </section>
+    <script src="shared.js"></script>
+    <script src="servers.js"></script>
+  </body>
+</html>
