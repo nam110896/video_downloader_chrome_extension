@@ -2,6 +2,10 @@
 // reaches a report passes an allowlist here. No address, title or raw message.
 const REASONS = {
   network: "mất kết nối",
+  timeout: "hết thời gian chờ",
+  login: "máy chủ yêu cầu đăng nhập",
+  challenge: "máy chủ yêu cầu kiểm tra người dùng",
+  web_page: "máy chủ trả về trang web thay cho playlist",
   not_media: "máy chủ trả về trang hoặc playlist thay cho media",
   file_missing: "thiếu tệp đã tải",
   no_video: "không có track hình",
@@ -33,6 +37,15 @@ const PLACES = {
   merge: "Ghép MP4",
   verify: "Kiểm tra tệp",
   download: "Lưu tệp",
+};
+const MANIFESTS = {
+  first: "playlist đầu tiên",
+  video: "playlist con của hình",
+  audio: "playlist con của tiếng",
+};
+const BACKENDS = {
+  chrome: "Tiện ích Chrome",
+  companion: "Companion (Python)",
 };
 // chrome.downloads.InterruptReason
 const INTERRUPTS = new Set(
@@ -86,6 +99,12 @@ const FIELDS = {
   videoCodec: codec,
   audioCodec: codec,
   status: (v) => whole(v, 599) && v >= 100,
+  mime: (v) => MIMES.includes(v),
+  manifest: (v) => typeof v === "string" && Object.hasOwn(MANIFESTS, v),
+  redirects: (v) => whole(v, 20),
+  requestMs: (v) => whole(v, 1e7),
+  attempts: (v) => whole(v, 100),
+  wait: (v) => whole(v, 1e9),
   exit: (v) => Number.isSafeInteger(v) && Math.abs(v) <= 2 ** 31,
   variants: (v) => whole(v, 1000),
   part: (v) => whole(v, 60002),
@@ -146,14 +165,72 @@ function chromeFailure(d) {
   });
   if (d.state === "complete")
     f.code = d.exists === false ? "ERR_OUTPUT_NOT_FOUND" : "ERR_OUTPUT_INVALID";
-  else
-    f.code =
-      {
-        SERVER_FORBIDDEN: "ERR_ACCESS_DENIED",
-        SERVER_UNAUTHORIZED: "ERR_ACCESS_DENIED",
-        FILE_NO_SPACE: "ERR_DISK_FULL",
-      }[d.error] || "ERR_CHROME_DOWNLOAD_INTERRUPTED";
+  else {
+    // Chrome gives these two answers a name instead of a number.
+    const status = { SERVER_FORBIDDEN: 403, SERVER_UNAUTHORIZED: 401 }[d.error];
+    if (status) f.status = status;
+    f.code = status
+      ? httpCode(status)
+      : d.error === "FILE_NO_SPACE"
+        ? "ERR_DISK_FULL"
+        : "ERR_CHROME_DOWNLOAD_INTERRUPTED";
+  }
   return f;
+}
+// What kind of problem an error code is, and whether trying again can help.
+const CATEGORIES = {
+  access: /^ERR_(ACCESS_DENIED|HTTP_40[13]|DRIVE_(DENIED|ACCESS|LOGIN|LINK))$/,
+  expired: /^ERR_URL_EXPIRED$/,
+  busy: /^ERR_(HTTP_429|HTTP_5XX|DRIVE_QUOTA)$/,
+  http: /^ERR_(HTTP_404|UNKNOWN_HTTP_FAILURE|REDIRECT_BLOCKED)$/,
+  network:
+    /^ERR_(NETWORK|NETWORK_TIMEOUT|MANIFEST_FETCH|CHROME_DOWNLOAD_INTERRUPTED|DRIVE_CHECK)$/,
+  playlist: /^ERR_(MANIFEST_|QUALITY_|AUDIO_NOT|AUDIO_INCOMP|RENDITION_)/,
+  protected: /^ERR_(DRM_|PROTECTION_|PROVIDER_)/,
+  media: /^ERR_(VIDEO_|AUDIO_DOWNLOAD|UNSUPPORTED_)/,
+  output: /^ERR_(MUX_|FFMPEG_|CONTAINER_|OUTPUT_)/,
+  disk: /^ERR_(DISK_|FILE_|STORAGE_FAILED)/,
+  companion: /^ERR_COMPANION_/,
+};
+function errorCategory(code) {
+  if (!code || code === "ERR_CANCELLED") return null;
+  return (
+    Object.keys(CATEGORIES).find((k) => CATEGORIES[k].test(code)) || "other"
+  );
+}
+function retryAdvice(code, reason) {
+  const kind = errorCategory(code);
+  if (!kind) return null;
+  if (["busy", "network", "companion"].includes(kind) || reason === "network")
+    return "yes";
+  return kind === "expired" || code === "ERR_HTTP_404" ? "new_source" : "no";
+}
+const ADVICE = {
+  yes: "Có thể thử lại",
+  new_source: "Cần nguồn mới: tải lại trang và phát video",
+  no: "Thử lại với cùng nguồn thường không có ích",
+};
+const shortId = (task) =>
+  /^[0-9a-f-]{36}$/.test(task || "") ? task.slice(0, 8).toUpperCase() : "";
+// One line of facts about a failure, for the popup.
+function failureFacts(f, { type, backend, task } = {}) {
+  return [
+    PLACES[f.stage] && "Giai đoạn: " + PLACES[f.stage],
+    MANIFESTS[f.manifest],
+    { video: "track hình", audio: "track tiếng" }[f.track],
+    f.part && "đoạn " + f.part,
+    f.status && "HTTP " + f.status,
+    ["hls", "dash"].includes(type) && type.toUpperCase(),
+    f.stage && BACKENDS[f.backend || backend],
+    f.chrome && "Chrome: " + f.chrome,
+    f.exit && "FFmpeg mã " + f.exit,
+    f.codec,
+    REASONS[f.reason],
+    f.wait && "máy chủ yêu cầu đợi " + f.wait + " giây",
+    shortId(task) && "Mã chẩn đoán: " + shortId(task),
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 function taskReport(job, type) {
   const time = (n) => (Number.isFinite(n) ? new Date(n).toISOString() : null);
@@ -161,8 +238,23 @@ function taskReport(job, type) {
     job.error,
   );
   const q = job.mediaQuality;
+  const f = safeFields(job.failure);
+  const failed = job.state === "failed";
   return {
     task: /^[0-9a-f-]{36}$/.test(job.task) ? job.task : null,
+    diagnosticId: shortId(job.task) || null,
+    manifest:
+      (job.steps || []).find((s) => s.step === "classify" && s.kind)?.kind ||
+      null,
+    failedStage: failed
+      ? f.stage ||
+        (job.steps || []).findLast((s) => s.status === "failed")?.step ||
+        null
+      : null,
+    httpStatus: f.status || null,
+    redirects: f.redirects ?? null,
+    category: failed ? errorCategory(job.error) : null,
+    retry: failed ? retryAdvice(job.error, f.reason) : null,
     protocol: ["hls", "dash"].includes(type) ? type : "direct",
     backend: job.native ? "companion" : "chrome",
     companion: job.native ? (lost ? "disconnected" : "connected") : "unused",

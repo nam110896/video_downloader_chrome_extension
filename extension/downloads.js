@@ -16,6 +16,9 @@ function step(key, name, status, meta) {
 // Values come from native messaging. Older Companions send no details.
 function companionFailure(v) {
   const f = safeFields(v);
+  // Companions before 1.13 call every 401 and 403 a confirmed restriction.
+  if (f.code === "ERR_ACCESS_DENIED" && f.status && !f.reason)
+    f.code = httpCode(f.status);
   return { ...f, code: f.code || "ERR_DOWNLOAD_FAILED" };
 }
 function trackStates(v, old, state, failed) {
@@ -450,7 +453,7 @@ async function exportSubtitles(x, m) {
 // that changed on the server starts again. The address stays as it was.
 async function resumeDownload(key, x, last) {
   if (last?.state !== "failed" || !last.downloadId) return false;
-  if (last.error === "ERR_ACCESS_DENIED") return false;
+  if (refused(last.error)) return false;
   const [d] = await chrome.downloads.search({ id: last.downloadId });
   if (d?.state !== "interrupted" || !d.canResume || d.url !== x.url)
     return false;
@@ -544,8 +547,10 @@ async function start(x, m) {
   } catch (e) {
     const code = problem(e);
     Live.app(m.tab, x, "extension", "download", 0, code);
+    const failure = safeFields(e.failure);
     await update(key, code === "ERR_CANCELLED" ? "cancelled" : "failed", {
       error: code,
+      failure: Object.keys(failure).length ? { ...failure, code } : null,
     });
     Suggest.tell(m.tab);
     throw e;
@@ -746,7 +751,8 @@ chrome.runtime.onMessage.addListener((m, s, reply) => {
   if (m?.batch && !manager) return false;
   handle(m).then(
     (data) => reply({ ok: true, data }),
-    (e) => reply({ ok: false, error: problem(e) }),
+    (e) =>
+      reply({ ok: false, error: problem(e), failure: safeFields(e.failure) }),
   );
   return true;
 });

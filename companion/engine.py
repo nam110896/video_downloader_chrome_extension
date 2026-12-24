@@ -1,11 +1,12 @@
 """Download finite, clear streams. FFmpeg sees local binary media only."""
 import http.client as http
-import errno, hashlib, ipaddress, itertools, json, math, os, re, shutil, socket, subprocess, sys, tempfile, threading, time
+import base64, calendar, errno, hashlib, ipaddress, itertools, json, math, os, re, shutil, socket, subprocess, sys, tempfile, threading, time
 from collections import deque
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from contextvars import ContextVar, copy_context
+from email.utils import parsedate_to_datetime
 from pathlib import Path
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import quote, urljoin, urlsplit
 from defusedxml import ElementTree as ET
 
 class Problem(Exception):
@@ -23,26 +24,88 @@ class Refused(Problem):
     """The server answered with a final HTTP error."""
 
 class Offline(Problem):
-    """Every retry failed. The finished part stays on disk for a later resume."""
+    """No answer after every retry. The finished part stays on disk for a later resume."""
 
 class Busy(OSError):
-    """HTTP 429 or 5xx. Wait, then retry with fewer parallel requests."""
-    def __init__(self,seconds=0):
+    """A temporary HTTP error. Wait, then retry with fewer parallel requests."""
+    def __init__(self,seconds=0,refused=None):
         super().__init__('busy')
         self.seconds=seconds
+        self.refused=refused  # What to report when no attempt is left.
 
 def require(ok, msg='Định dạng chưa hỗ trợ',code=None,**detail):
     if not ok:
         raise Problem(msg,code,**detail)
 
-DENIED='Máy chủ từ chối (HTTP {}). Nguồn này cần phiên truy cập của trang nên tiện ích không tải được. Hãy dùng chức năng tải của nhà cung cấp.'
-EXPIRED='Liên kết đã hết hạn (HTTP {}). Phát lại video để lấy nguồn mới rồi thử lại.'
+# The real name of this program. Never the name of a browser.
+HEADERS={'User-Agent':'VideoStreamDownloader (Windows Companion)','Accept':'*/*'}
+# Say what the server answered, and a cause only when the server confirmed it.
+SAYS={'ERR_HTTP_401':'Máy chủ trả về HTTP 401. Chưa xác định được nguyên nhân cụ thể.',
+      'ERR_HTTP_403':'Máy chủ từ chối truy cập (HTTP 403). Chưa xác định được nguyên nhân cụ thể.',
+      'ERR_HTTP_404':'Máy chủ không tìm thấy nguồn (HTTP 404). Tải lại trang, phát video rồi quét lại.',
+      'ERR_HTTP_429':'Máy chủ báo quá nhiều yêu cầu (HTTP 429). Đợi một lúc rồi thử lại.',
+      'ERR_HTTP_5XX':'Máy chủ của nguồn đang lỗi (HTTP {}). Hãy thử lại sau.',
+      'ERR_UNKNOWN_HTTP_FAILURE':'Máy chủ trả về mã không mong đợi (HTTP {}).',
+      'ERR_REDIRECT_BLOCKED':'HTTP {}. Máy chủ chuyển hướng sang địa chỉ khác. Companion không đi theo để bảo vệ máy.',
+      'ERR_URL_EXPIRED':'Liên kết đã hết hạn (HTTP {}). Phát lại video để lấy nguồn mới rồi thử lại.',
+      'ERR_ACCESS_DENIED':'Máy chủ xác nhận nguồn này bị giới hạn truy cập (HTTP {}) nên không tải được bằng cách được hỗ trợ.'}
+TEMPORARY={429,500,502,503,504,520,521,522,523,524}
+PATIENCE=60          # longest wait that a server may ask for, in seconds
+MIMES={'application/vnd.apple.mpegurl','application/x-mpegurl','audio/mpegurl','audio/x-mpegurl','application/dash+xml',
+       'video/mp2t','video/mp4','audio/mp4','application/octet-stream','application/xml','text/xml','application/json','text/html','text/plain'}
+
+def http_code(status):
+    if status>=500:
+        return 'ERR_HTTP_5XX'
+    return f'ERR_HTTP_{status}' if status in (401,403,404,429) else 'ERR_UNKNOWN_HTTP_FAILURE'
 
 def expired(url):
     """Whether the address itself states an expiry time that has passed."""
-    u=urlsplit(url)
-    m=re.search(r'[/?&](?:expires?|exp)[=/](\d{10})(?=[/&]|$)',u.path+'?'+u.query,re.I)
-    return bool(m) and int(m[1])<time.time()
+    u=urlsplit(url);text=u.path+'?'+u.query;ends=[]
+    m=re.search(r'[/?&=~](?:expires?|exp)[=/](\d{10})(?=[/&~?]|$)',text,re.I)
+    if m:
+        ends.append(int(m[1]))
+    start=re.search(r'[?&]X-Amz-Date=(\d{8}T\d{6})Z(?=&|$)',text);length=re.search(r'[?&]X-Amz-Expires=(\d{1,7})(?=&|$)',text)
+    try:
+        if start and length:
+            ends.append(calendar.timegm(time.strptime(start[1],'%Y%m%dT%H%M%S'))+int(length[1]))
+        # Only the time is read from a token. It is not checked, kept or sent anywhere.
+        for token in re.findall(r'eyJ[\w-]*\.([\w-]{2,8192})\.[\w-]+',text):
+            end=json.loads(base64.urlsafe_b64decode(token+'='*(-len(token)%4))).get('exp')
+            if type(end) is int:
+                ends.append(end)
+    except (ValueError,AttributeError):
+        pass
+    return bool(ends) and min(ends)<time.time()
+
+def retry_after(value):
+    """Seconds from a Retry-After header: a number or a date."""
+    value=str(value or '').strip()
+    if re.fullmatch(r'\d{1,9}',value):
+        return int(value)
+    try:
+        return max(0,math.ceil(parsedate_to_datetime(value).timestamp()-time.time()))
+    except (ValueError,TypeError,OverflowError):
+        return 0
+
+def refusal(r,url,ms):
+    """Turn an HTTP error into a fixed code, from what the server said."""
+    status=r.status
+    mime=str(r.getheader('Content-Type') or '').split(';')[0].strip().lower()
+    facts=dict(status=status,mime=mime if mime in MIMES else 'other' if mime else 'missing',redirects=int(300<=status<400),requestMs=ms)
+    code='ERR_REDIRECT_BLOCKED' if 300<=status<400 else http_code(status)
+    if status in (401,403,410):
+        try:
+            text=r.read(4096)
+        except (OSError,http.HTTPException):
+            text=b''
+        if expired(url) or b'<Code>ExpiredToken</Code>' in text or b'<Message>Request has expired</Message>' in text:
+            code='ERR_URL_EXPIRED'
+        elif r.getheader('cf-mitigated')=='challenge':
+            code='ERR_ACCESS_DENIED';facts['reason']='challenge'
+        elif status==401 and isinstance(r.getheader('WWW-Authenticate'),str):
+            code='ERR_ACCESS_DENIED';facts['reason']='login'
+    return Refused(SAYS[code].format(status),code,**facts)
 
 def check(url):
     u=urlsplit(url)
@@ -143,6 +206,7 @@ _pool=ContextVar('pool',default=shared)
 _diagnostics=ContextVar('diagnostics',default=None)
 _stage=ContextVar('stage',default='playlist')
 _steps=ContextVar('steps',default=None)
+_manifest=ContextVar('manifest',default='first')  # which playlist is being read
 
 class Steps:
     """Report pipeline steps. Callers pass only fixed words, codec names and numbers."""
@@ -194,20 +258,21 @@ def fetch(c,url,u,key,limit,pool):
     keep=False
     try:
         require(not pool.stop.is_set(),'Đã hủy')
-        c.request('GET',(u.path or '/')+('?' +u.query if u.query else ''))
+        began=time.monotonic()
+        c.request('GET',(u.path or '/')+('?' +u.query if u.query else ''),headers=HEADERS)
         r=c.getresponse()
+        ms=int((time.monotonic()-began)*1000)
         diagnostic(status=r.status,code='ok' if r.status==200 else 'unknown')
-        if r.status==429 or r.status>=500:
-            after=r.getheader('Retry-After') or ''
-            raise Busy(min(30,int(after)) if re.fullmatch(r'[0-9]{1,6}',str(after)) else 0)
-        if r.status in (401,403,410) and expired(url):
-            raise Refused(EXPIRED.format(r.status),'ERR_URL_EXPIRED',status=r.status)
-        if r.status in (401,403):
-            raise Refused(DENIED.format(r.status),'ERR_ACCESS_DENIED',status=r.status)
-        if 300<=r.status<400:
-            raise Refused(f'HTTP {r.status}. Máy chủ chuyển hướng sang địa chỉ khác. Companion không đi theo để bảo vệ máy.','ERR_REDIRECT_BLOCKED',status=r.status)
         if r.status!=200:
-            raise Refused(f'HTTP {r.status}. Hãy phát lại để cập nhật nguồn.',status=r.status)
+            error=refusal(r,url,ms)
+            if r.status not in TEMPORARY:
+                raise error
+            wait=retry_after(r.getheader('Retry-After'))
+            if wait:
+                error.detail['wait']=wait
+            if wait>PATIENCE:
+                raise error  # Coming back earlier would ignore the server.
+            raise Busy(wait,error)
         b=r.read(limit+1)
         require(0<len(b)<=limit,'Tệp rỗng hoặc quá lớn')
         if r.getheader('Content-Length') and int(r.getheader('Content-Length'))!=len(b):
@@ -222,12 +287,14 @@ def get(url,limit=4*1024**2):
     u,port=check(url)
     key=(u.scheme,u.hostname,port)
     c=pool.take(key)
+    tries=0
     if c:
         try:
             b=fetch(c,url,u,key,limit,pool)
             pool.faster()
             return b
         except Busy as e:
+            tries=1
             pool.slower()
             pool.pause(e.seconds or 1)
         except (OSError,http.HTTPException):
@@ -242,13 +309,28 @@ def get(url,limit=4*1024**2):
             require(not pool.stop.is_set(),'Đã hủy')
             pool.slower()
             if attempt==ATTEMPTS-1:
+                tries+=ATTEMPTS
+                if isinstance(e,Busy):
+                    e.refused.detail['attempts']=tries
+                    raise e.refused
                 diagnostic(code='network')
-                raise Offline('Mất kết nối hoặc hết thời gian chờ')
+                late=isinstance(e,TimeoutError)
+                raise Offline('Mất kết nối hoặc hết thời gian chờ','ERR_NETWORK_TIMEOUT' if late else None,
+                              reason='timeout' if late else 'network',attempts=tries)
             pool.pause(getattr(e,'seconds',0) or attempt+1)
 
-def playlist(url):
-    text=get(url).decode('utf-8-sig').strip()
-    require(text.startswith('#EXTM3U'),'HLS không hợp lệ')
+def join(base,path):
+    """Resolve an address in a playlist as a browser does. Existing escapes and the query stay as they are."""
+    return re.sub(r'[^!-~]+',lambda m:quote(m[0]),urljoin(base,path))
+
+def playlist(url,role='first'):
+    _manifest.set(role)
+    data=get(url)
+    try:
+        text=data.decode('utf-8-sig').strip()
+    except UnicodeDecodeError:
+        text=''
+    require(text.startswith('#EXTM3U'),'Máy chủ không trả về playlist HLS','ERR_MANIFEST_INVALID',**({'reason':'web_page'} if text.startswith('<') else {}))
     require(not re.search(r'^#EXT-X-(?:SESSION-)?KEY:(?!METHOD=NONE(?:,|$))',text,re.M|re.I),'HLS mã hóa')
     tag=re.search(r'^#EXT-X-(BYTERANGE|DISCONTINUITY|GAP|PART|PART-INF|PRELOAD-HINT)(?=:|\s|$)',text,re.M)
     require(not tag,'HLS chia byte, ngắt quãng hoặc LL-HLS chưa hỗ trợ','ERR_UNSUPPORTED_FORMAT',reason=tag and tag[1].lower())
@@ -265,9 +347,9 @@ def media(url,lines):
     for line in lines:
         if line.startswith('#EXT-X-MAP:'):
             require(not files and 'BYTERANGE' not in line)
-            files.append(urljoin(url,attr(line,'URI')))
+            files.append(join(url,attr(line,'URI')))
         elif not line.startswith('#'):
-            files.append(urljoin(url,line))
+            files.append(join(url,line))
     require(0<len(files)<=30000)
     return files
 
@@ -317,8 +399,8 @@ def hls(url,q,quality=lambda _:None,audio='auto'):
         require(q.isdigit() and int(q)<len(variants),'Không xác định được chất lượng','ERR_QUALITY_NOT_FOUND')
         idx=variants[int(q)]
     require(idx+1<len(lines) and not lines[idx+1].startswith('#'),'Playlist thiếu URL video')
-    video=urljoin(url,lines[idx+1])
-    streams=[media(video,playlist(video))]
+    video=join(url,lines[idx+1])
+    streams=[media(video,playlist(video,'video'))]
     size=hls_quality(lines[idx])
     end(width=size['width'],height=size['height'],parts=len(streams[0]))
     begin('audio')
@@ -330,8 +412,8 @@ def hls(url,q,quality=lambda _:None,audio='auto'):
     if choices:
         track=pick_audio(choices,audio,lines)
         if attr(track,'URI'):
-            sound=urljoin(url,attr(track,'URI'))
-            streams.append(media(sound,playlist(sound)))
+            sound=join(url,attr(track,'URI'))
+            streams.append(media(sound,playlist(sound,'audio')))
     separate=len(streams)>1
     end(mode='separate' if separate else 'unknown',parts=len(streams[1]) if separate else 0)
     quality(dict(phase='advertised',audioMode='separate' if separate else 'unknown',**size))
@@ -339,7 +421,11 @@ def hls(url,q,quality=lambda _:None,audio='auto'):
 
 def dash(url,q,quality=lambda _:None,audio='auto'):
     begin('classify')
-    root=ET.fromstring(get(url))
+    data=get(url)
+    try:
+        root=ET.fromstring(data)
+    except ET.ParseError:
+        raise Problem('Máy chủ không trả về manifest DASH','ERR_MANIFEST_INVALID')
     end(kind='dash');begin('parse')
     for e in root.iter():
         e.tag=e.tag.split('}')[-1]
@@ -399,7 +485,7 @@ def dash(url,q,quality=lambda _:None,audio='auto'):
                 return str(val).zfill(int(m[2] or 0))
             path=re.sub(r'\$(RepresentationID|Bandwidth|Time|Number)(?:%0(\d{1,2})d)?\$',sub,pattern)
             require('$' not in path)
-            return urljoin(base,path)
+            return join(base,path)
         files=[resolve(template['initialization'],0)]
         if timeline is not None:
             spans=[(s.get('t'),int(s.get('d')),int(s.get('r',0))+1) for s in timeline.findall('S')]
@@ -689,19 +775,19 @@ def failure(exc):
         code='ERR_DISK_FULL'
     elif isinstance(exc,(Refused,Offline)):
         code='ERR_MANIFEST_FETCH' if stage=='playlist' else lost
-        if isinstance(exc,Offline):
-            detail['reason']='network'
     elif isinstance(exc,OSError):
         code='ERR_FILE_WRITE'
     else:
-        code={'playlist':'ERR_MANIFEST_PARSE','segment':lost,'inputs':lost,'merge':'ERR_MUX_FAILED'}.get(stage,'ERR_OUTPUT_INVALID')
+        code={'playlist':'ERR_MANIFEST_PARSE_FAILED','segment':lost,'inputs':lost,'merge':'ERR_MUX_FAILED'}.get(stage,'ERR_OUTPUT_INVALID')
+    if stage=='playlist' and (isinstance(exc,(Refused,Offline)) or code.startswith('ERR_MANIFEST')):
+        detail['manifest']=_manifest.get()
     return dict(code=code,stage=stage,**detail)
 
 def save(job,dest,report,cancel,observe=None,quality=lambda _:None,paused=lambda:False,rename=None,steps=None):
     """Download, merge and verify. Returns the path of the finished file."""
     pool=Pool(int(job.get('threads','8')))
     tokens=[(_diagnostics,_diagnostics.set(observe)),(_stage,_stage.set('playlist')),(_pool,_pool.set(pool)),
-            (_steps,_steps.set(Steps(steps) if steps else None))]
+            (_steps,_steps.set(Steps(steps) if steps else None)),(_manifest,_manifest.set('first'))]
     try:
         return _save(job,dest,report,cancel,quality,paused,rename,pool)
     except Exception as exc:

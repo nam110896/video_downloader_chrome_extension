@@ -53,7 +53,11 @@ function notify(text, error = false) {
   $("alert").textContent = text;
 }
 function fail(e) {
-  notify(describe(problem(e)), true);
+  const facts = e?.failure && failureFacts(e.failure);
+  notify(
+    [describe(problem(e), e?.failure), facts].filter(Boolean).join(" · "),
+    true,
+  );
 }
 function add(parent, tag, text = "") {
   const el = document.createElement(tag);
@@ -69,7 +73,10 @@ async function request(action, x, options = {}) {
     tab: tab.id,
     ...options,
   });
-  if (!r?.ok) throw Error(r?.error || "ERR_STORAGE_FAILED");
+  if (!r?.ok)
+    throw Object.assign(Error(r?.error || "ERR_STORAGE_FAILED"), {
+      failure: r?.failure?.stage && r.failure,
+    });
   return r.data;
 }
 function bind(b, fn) {
@@ -118,25 +125,14 @@ function renderStatus(a, x) {
       labels[j.state] +
       (j.size ? " · " + mb(j.size) : ""),
   );
-  if (j.error) add(box, "p", describe(j.error)).className = "error";
   const f = j.failure;
-  if (f)
-    add(
-      box,
-      "small",
-      [
-        PLACES[f.stage] && "Giai đoạn: " + PLACES[f.stage],
-        { video: "track hình", audio: "track tiếng" }[f.track],
-        f.part && "đoạn " + f.part,
-        f.status && "HTTP " + f.status,
-        f.chrome && "Chrome: " + f.chrome,
-        f.exit && "FFmpeg mã " + f.exit,
-        f.codec,
-        REASONS[f.reason],
-      ]
-        .filter(Boolean)
-        .join(" · "),
-    );
+  if (j.error) add(box, "p", describe(j.error, f)).className = "error";
+  if (f) {
+    const backend = j.native ? "companion" : "chrome";
+    const { task } = j;
+    const facts = failureFacts(f, { type: x.type, backend, task });
+    add(box, "small", facts).className = "facts";
+  }
   if (j.mediaQuality) {
     const q = j.mediaQuality;
     if (q.phase === "verified")
@@ -172,7 +168,7 @@ function renderStatus(a, x) {
     add(
       box,
       "p",
-      "Đã lưu hai tệp hình và tiếng riêng. Mở Companion 1.12.1 rồi bấm Ghép tệp để có một tệp MP4.",
+      "Đã lưu hai tệp hình và tiếng riêng. Mở Companion 1.13.0 rồi bấm Ghép tệp để có một tệp MP4.",
     );
   if (j.mediaQuality?.declared)
     add(
