@@ -1,8 +1,8 @@
-import json, os, re, struct, sys, time
+import json, os, re, struct, sys, time, unicodedata
 from pathlib import Path
 from urllib.parse import urlsplit
 from engine import convert_recording, save, Problem, tool
-from PySide6.QtCore import QThread, Signal, QSettings, Qt
+from PySide6.QtCore import QThread, Signal, QSettings, Qt, QStandardPaths, QTimer
 from PySide6.QtWidgets import (QApplication,QFileDialog,QInputDialog,QLabel,
                                QMessageBox,QProgressBar,QPushButton,QVBoxLayout,QWidget)
 
@@ -63,24 +63,50 @@ def receive(f):
     m=json.loads(data)
     if m=={'action':'ping'}:
         return m
-    if (not isinstance(m,dict) or set(m)!={'action','url','type','quality'} or
+    if (not isinstance(m,dict) or set(m) not in ({'action','url','type','quality'},{'action','url','type','quality','title'}) or
         not all(isinstance(v,str) for v in m.values()) or m['action']!='download' or
-        m['type'] not in ('hls','dash') or len(m['quality'])>256 or
+        m['type'] not in ('hls','dash') or len(m['quality'])>256 or len(m.get('title',''))>400 or
         not re.fullmatch(r'https?://[!-~]{1,16376}',m['url']) or
         not urlsplit(m['url']).hostname or '@' in urlsplit(m['url']).netloc):
         raise ValueError()
     return m
 
+def safe_title(title):
+    value=unicodedata.normalize('NFC',title)
+    value=re.sub(r'[\x00-\x1f\x7f\\/:*?"<>|]', ' ', value)
+    value=re.sub(r'\s+', ' ',value).strip(' .')
+    value=re.sub(r'\.(mp4|webm|mov|m4v)$','',value,flags=re.I).strip(' .')
+    # Bound UTF-16 length too, so astral Unicode is safe on Windows.
+    value=value.encode('utf-16-le')[:200].decode('utf-16-le',errors='ignore').rstrip(' .') or 'Video'
+    if re.match(r'^(CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)',value,re.I):
+        value='_'+value
+    return value
+
+def auto_destination(title,folder=None):
+    # Qt resolves the Windows Downloads known folder, including redirected folders.
+    location=folder if folder is not None else QStandardPaths.writableLocation(QStandardPaths.DownloadLocation)
+    if not location:
+        raise Problem('Không xác định được thư mục Downloads')
+    folder=Path(location)
+    folder.mkdir(parents=True,exist_ok=True)
+    stem=safe_title(title)
+    for i in range(10000):
+        dest=folder/(stem+(f' ({i})' if i else '')+'.mp4')
+        if not dest.exists() and not dest.is_symlink():
+            return dest
+    raise Problem('Quá nhiều tệp trùng tên')
+
 class Task(QThread):
     progress=Signal(int,str)
     diagnostic=Signal(dict)
+    quality=Signal(dict)
     def run(self):
         self.result='Hoàn tất'
         try:
             if self.job["type"]=="webm":
                 convert_recording(self.job["source"],self.dest,self.progress.emit,self.isInterruptionRequested)
             else:
-                save(self.job,self.dest,self.progress.emit,self.isInterruptionRequested,self.diagnostic.emit)
+                save(self.job,self.dest,self.progress.emit,self.isInterruptionRequested,self.diagnostic.emit,self.quality.emit)
         except Problem as e:
             self.result=str(e)
         except Exception:
@@ -90,6 +116,7 @@ class Window(QWidget):
     def __init__(self,job,dst=None):
         super().__init__()
         self.job=job
+        self.auto='title' in job
         self.dst=dst
         self.last_sent=None
         self.last_time=0
@@ -99,10 +126,11 @@ class Window(QWidget):
         box=QVBoxLayout(self)
         self.info=QLabel()
         self.info.setTextFormat(Qt.PlainText)
-        self.info.setText(job['source'].name if job['type']=='webm' else job['type'].upper()+' • '+urlsplit(job['url']).hostname+' • ID '+job['quality'])
+        self.info.setText(safe_title(job['title']) if self.auto else job['source'].name if job['type']=='webm' else job['type'].upper()+' • '+urlsplit(job['url']).hostname+' • ID '+job['quality'])
         self.bar=QProgressBar()
-        self.label=QLabel('Chờ chọn nơi lưu')
-        self.button=QPushButton('Chọn nơi lưu và tải')
+        self.label=QLabel('Chuẩn bị tải vào Downloads' if self.auto else 'Chờ chọn nơi lưu')
+        self.button=QPushButton('Hủy' if self.auto else 'Chọn nơi lưu và tải')
+        if self.auto:self.button.setEnabled(False)
         if job['type']=='webm':
             self.button.setText('Chọn MP4 mới và chuyển đổi')
         self.history=QPushButton('Lịch sử Companion')
@@ -114,7 +142,27 @@ class Window(QWidget):
         self.task.job=job
         self.task.progress.connect(self.update_status)
         self.task.diagnostic.connect(self.publish_diagnostic)
+        self.task.quality.connect(self.publish_quality)
         self.task.finished.connect(self.finished)
+
+    def publish_quality(self,event):
+        if event.get('height'):
+            self.info.setText(safe_title(self.job['title'])+' • '+str(event['height'])+'p' if self.auto else str(event['height'])+'p')
+        if self.dst is None:return
+        message=json.dumps(dict(mediaQuality=event)).encode()
+        try:
+            self.dst.write(struct.pack('<I',len(message))+message)
+            self.dst.flush()
+        except (OSError,ValueError):
+            self.dst=None
+
+    def start_auto(self):
+        try:
+            self.begin(auto_destination(self.job['title']))
+        except (OSError,Problem):
+            self.publish_diagnostic(dict(stage='download',status=0,code='storage'))
+            self.publish('failed')
+            self.close()
 
     def publish_diagnostic(self,event):
         if self.dst is None:
@@ -157,8 +205,12 @@ class Window(QWidget):
         name,_=QFileDialog.getSaveFileName(self,'Lưu thành tệp mới',str(Path(self.settings.value('folder',str(Path.home())))/'Video.mp4'),'MP4 (*.mp4)')
         if not name:
             return
+        self.begin(Path(name))
+
+    def begin(self,name):
         self.publish('queued')
         self.task.dest=Path(name)
+        self.button.setEnabled(True)
         self.settings.setValue('folder',str(self.task.dest.parent))
         self.button.setText('Hủy')
         self.update_status(0,'Đang phân tích')
@@ -176,6 +228,9 @@ class Window(QWidget):
         self.button.setText('Chọn tệp khác' if result=='Hoàn tất' else 'Thử lại')
         row=time.strftime('%Y-%m-%d %H:%M')+' • '+self.task.dest.name+' • '+result
         self.settings.setValue('history','\n'.join([row]+self.settings.value('history','').splitlines()[:19]))
+        if self.auto:
+            self.button.setEnabled(False)
+            QTimer.singleShot(0,self.close)
 
     def closeEvent(self,event):
         if self.task.isRunning():
@@ -209,12 +264,16 @@ def main():
     src,dst=streams()
     job=receive(src)
     tool('ffmpeg');tool('ffprobe')
-    payload=b'{"ok":true,"progress":true}'
+    payload=json.dumps(dict(ok=True,progress=True,**({'oneClick':True} if 'title' in job else {}))).encode()
     dst.write(struct.pack('<I',len(payload))+payload);dst.flush()
     if job['action']=='ping':
         return 0
     window=Window(job,dst)
-    window.show();window.raise_()
+    if window.auto:
+        window.showMinimized()
+        QTimer.singleShot(0,window.start_auto)
+    else:
+        window.show();window.raise_()
     return app.exec()
 
 if __name__=='__main__':

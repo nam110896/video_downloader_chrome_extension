@@ -1,4 +1,4 @@
-import io,os,sys,struct,json,tempfile,subprocess,unittest
+import io,os,sys,struct,json,tempfile,subprocess,unittest,time
 from pathlib import Path
 from unittest.mock import patch,MagicMock
 from urllib.parse import urlsplit
@@ -53,6 +53,74 @@ class Tests(unittest.TestCase):
                     e.save(job,Path(d)/'new.mp4',lambda *a:None,lambda:False,events.append)
         self.assertEqual(events,[dict(stage='playlist',status=403,code='unknown')])
         self.assertNotIn('secret',str(events))
+
+    def test_one_click(self):
+        app=QApplication.instance() or QApplication([])
+        movie='Đấu Phá Thương Khung Phần 5-6 Tập 219 Thuyết Minh'
+        with tempfile.TemporaryDirectory() as folder:
+            d=Path(folder)
+            for height,width in [(720,1280),(1080,1920)]:
+                subprocess.run(['ffmpeg','-loglevel','error','-f','lavfi','-i',f'color=s={width}x{height}:r=2:d=1','-f','lavfi','-i','anullsrc=d=1','-c:v','libx264','-preset','ultrafast','-threads','2','-c:a','aac','-f','hls','-hls_time','1',str(d/f'{height}.m3u8')],check=True)
+            (d/'master.m3u8').write_text('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=3000000,RESOLUTION=1280x720\n720.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=2000000,RESOLUTION=1920x1080\n1080.m3u8\n')
+            def read(url,*args):
+                return (d/Path(urlsplit(url).path).name).read_bytes()
+            expected=d/(movie+'.mp4')
+            expected.write_bytes(b'original')
+            msg=dict(action='download',url='https://example.org/master.m3u8',type='hls',quality='auto',title=movie)
+            b=json.dumps(msg).encode()
+            self.assertEqual(main.receive(io.BytesIO(struct.pack('<I',len(b))+b)),msg)
+            self.assertEqual(main.auto_destination(movie,d),d/(movie+' (1).mp4'))
+            self.assertEqual(main.safe_title('CON'),'_CON')
+            self.assertNotIn('/',main.safe_title('../../CON'))
+            main_dest=main.auto_destination
+            pipe=io.BytesIO()
+            with patch.object(e,'get',side_effect=read),patch.object(main,'auto_destination',side_effect=lambda title:main_dest(title,d)),patch.object(main.QFileDialog,'getSaveFileName',side_effect=AssertionError('Unexpected save dialog')):
+                w=main.Window(msg,pipe)
+                w.show()
+                w.start_auto()
+                deadline=time.monotonic()+30
+                while w.task.isRunning() and time.monotonic()<deadline:
+                    app.processEvents();time.sleep(.025)
+                self.assertTrue(w.task.wait(1000))
+                for _ in range(5):app.processEvents()
+            out=d/(movie+' (1).mp4')
+            self.assertEqual(expected.read_bytes(),b'original')
+            self.assertTrue(out.is_file())
+            info=json.loads(subprocess.check_output(['ffprobe','-v','error','-select_streams','v:0','-show_entries','stream=width,height','-of','json',str(out)]))
+            self.assertEqual(info['streams'][0],dict(width=1920,height=1080))
+            pipe.seek(0);events=[]
+            while b:=pipe.read(4):events.append(json.loads(pipe.read(struct.unpack('<I',b)[0])))
+            self.assertTrue(any(m.get('state')=='completed' for m in events))
+            self.assertTrue(any(m.get('mediaQuality',{}).get('phase')=='verified' and m['mediaQuality']['height']==1080 for m in events))
+            with patch.object(e,'get',side_effect=read):
+                q=[];e.save(dict(msg,quality='0'),d/'manual.mp4',lambda *_:None,lambda:False,quality=q.append)
+                self.assertEqual(q[-1]['height'],720)
+            print('One-click: movie title preserved; existing file intact; 1080p selected; 720p manual verified; no save dialog')
+
+    def test_separate_audio(self):
+        with tempfile.TemporaryDirectory() as folder:
+            d=Path(folder)
+            subprocess.run(['ffmpeg','-loglevel','error','-f','lavfi','-i','color=s=1280x720:r=5:d=2','-an','-c:v','libx264','-preset','ultrafast','-threads','2','-f','hls',str(d/'video.m3u8')],check=True)
+            subprocess.run(['ffmpeg','-loglevel','error','-f','lavfi','-i','anullsrc=d=2','-vn','-c:a','aac','-f','hls',str(d/'audio.m3u8')],check=True)
+            (d/'master.m3u8').write_text('#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="Default",DEFAULT=YES,URI="audio.m3u8"\n#EXT-X-STREAM-INF:BANDWIDTH=1500000,RESOLUTION=1280x720,AUDIO="a"\nvideo.m3u8\n')
+            def read(url,*args):
+                return (d/Path(urlsplit(url).path).name).read_bytes()
+            q=[]
+            with patch.object(e,'get',side_effect=read):
+                e.save(dict(type='hls',url='https://example.org/master.m3u8',quality='auto'),d/'Merged.mp4',lambda *_:None,lambda:False,quality=q.append)
+            info=json.loads(subprocess.check_output(['ffprobe','-v','error','-show_entries','stream=codec_type,width,height','-of','json',str(d/'Merged.mp4')]))
+            self.assertEqual({s['codec_type'] for s in info['streams']},{'audio','video'})
+            self.assertEqual(q[-1],dict(phase='verified',width=1280,height=720,audio=True,audioMode='separate'))
+            print('Separate HLS video and audio: verified MP4 has both tracks')
+
+    def test_dash_quality(self):
+        mpd=b'<MPD type="static"><Period duration="PT2S"><AdaptationSet mimeType="video/mp4"><SegmentTemplate media="$RepresentationID$-$Number$.m4s" initialization="$RepresentationID$-init.mp4" duration="1"/><Representation id="low" width="1280" height="720" bandwidth="3000000"/><Representation id="high" width="1920" height="1080" bandwidth="2000000"/></AdaptationSet><AdaptationSet mimeType="video/mp4"><Representation id="unsupported" height="2160"/></AdaptationSet></Period></MPD>'
+        with patch.object(e,'get',return_value=mpd):
+            events=[]
+            result=e.dash('https://example.org/master.mpd','auto',events.append)
+            self.assertEqual(events[0]['height'],1080)
+            self.assertTrue(result[0][0].endswith('high-init.mp4'))
+            self.assertTrue(e.dash('https://example.org/master.mpd','low')[0][0].endswith('low-init.mp4'))
 
     def test_files(self):
         with tempfile.TemporaryDirectory() as folder:

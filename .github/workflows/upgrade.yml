@@ -1,7 +1,7 @@
 name: Extension integration
 on:
   push:
-    branches: [upgrade/v1.1-download-manager, fix/diagnostics-1.2, feature/video-recording-fallback, feature/live-stream-diagnostics]
+    branches: [upgrade/v1.1-download-manager, fix/diagnostics-1.2, feature/video-recording-fallback, feature/live-stream-diagnostics, feature/one-click-best-quality]
 permissions:
   contents: read
 jobs:
@@ -23,7 +23,8 @@ jobs:
           sudo apt-get "${opts[@]}" update -qq
           sudo apt-get "${opts[@]}" install -y --no-install-recommends ffmpeg sound-theme-freedesktop xdotool xvfb pulseaudio pulseaudio-utils xauth
       - run: npm run lint && npm test && npm run test:e2e
-      - run: python3 -m pip install defusedxml
+      - run: python3 -m pip install defusedxml PySide6-Essentials==6.8.3
+      - run: python3 tests/test_engine.py
       - run: pulseaudio --start --exit-idle-time=-1 && pactl load-module module-null-sink sink_name=recordtest && pactl set-default-sink recordtest
       - run: xvfb-run -a -s "-screen 0 2000x1200x24" node tests/record.cjs
   portable:
@@ -40,7 +41,7 @@ jobs:
       - run: bash scripts/package.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: portable-1.5
+          name: portable-1.6
           path: release/*
           compression-level: 0
           retention-days: 7
@@ -54,6 +55,6 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: portable-1.5
+          name: portable-1.6
           path: release
       - run: python tests/windows_ping.py

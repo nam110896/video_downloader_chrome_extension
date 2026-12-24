@@ -14,6 +14,8 @@ const messages = {
   ERR_NETWORK: "Không đọc được nguồn. Phát lại video để làm mới liên kết.",
   ERR_STORAGE_FAILED:
     "Không truy cập được bộ nhớ. Xóa danh sách cũ rồi thử lại.",
+  ERR_COMPANION_UPDATE:
+    "Cần Companion 1.6.0 từ gói Full để tự tải vào Downloads.",
   ERR_COMPANION_DISCONNECTED:
     "Chưa kết nối Companion. Mở Companion.exe và đăng ký ID tiện ích.",
   ERR_INVALID_MEDIA_URL: "Nguồn không còn hợp lệ. Quét lại tab đang phát.",

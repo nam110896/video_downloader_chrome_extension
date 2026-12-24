@@ -65,8 +65,37 @@ function renderStatus(a, x) {
   if (!j) return;
   add(box, "span", labels[j.state] + (j.size ? " · " + mb(j.size) : ""));
   if (j.error) add(box, "p", describe(j.error)).className = "error";
+  if (j.mediaQuality) {
+    const q = j.mediaQuality;
+    if (q.phase === "verified")
+      add(
+        box,
+        "small",
+        q.audio === true
+          ? q.audioMode === "separate"
+            ? "Đã ghép hình + tiếng vào MP4"
+            : "MP4 có track hình và tiếng"
+          : q.audio === false
+            ? "MP4 chỉ có hình, không tìm thấy track tiếng"
+            : "",
+      );
+    else if (q.audioMode === "separate")
+      add(box, "small", "Nguồn có video và audio riêng · Tự ghép MP4");
+    add(
+      box,
+      "small",
+      q.height
+        ? (q.phase === "verified"
+            ? "Tệp đã kiểm tra: "
+            : "Chất lượng nguồn: ") +
+            q.height +
+            "p" +
+            (q.width ? " · " + q.width + " × " + q.height : "")
+        : "Độ phân giải nguồn chưa rõ",
+    );
+  }
   if (!active(j.state)) return;
-  if (j.native) add(box, "small", "Chọn tệp hoặc hủy trong cửa sổ Companion.");
+  if (j.native) add(box, "small", "Tự lưu Downloads · Hủy tại Companion.");
   const bar = add(box, "progress");
   bar.setAttribute("aria-label", "Tiến trình tải");
   if (j.progress != null) {
@@ -175,10 +204,26 @@ function card(x) {
   };
   if (stream(x)) {
     const data = x.analysis;
-    if (data) {
+    if (data?.tracks?.some((t) => t.startsWith("AUDIO")))
+      add(
+        a,
+        "small",
+        "Có track âm thanh khai báo · Ghép tự động nếu là nguồn riêng",
+      );
+    const hasChoices = !!data?.variants?.length;
+    let selection = "auto";
+    if (hasChoices) {
       const sel = document.createElement("select");
       a.insertBefore(sel, row);
       sel.setAttribute("aria-label", "Chất lượng video");
+      const best = bestVariant(data.variants);
+      const automatic = add(
+        sel,
+        "option",
+        "Tự động · " +
+          (best?.height ? best.height + "p (cao nhất)" : "Chất lượng cao nhất"),
+      );
+      automatic.value = "auto";
       for (const v of data.variants) {
         const opt = add(
           sel,
@@ -188,18 +233,28 @@ function card(x) {
         opt.value = v.id;
         opt.disabled = !!v.disabled;
       }
-      sel.value =
-        choices.get(x.id) ?? data.variants.find((v) => !v.disabled)?.id ?? "";
-      sel.onchange = () => choices.set(x.id, sel.value);
+      const wanted = choices.get(x.id);
+      sel.value = data.variants.some((v) => v.id === wanted && !v.disabled)
+        ? wanted
+        : "auto";
+      selection = sel.value;
+      sel.onchange = () => {
+        selection = sel.value;
+        choices.set(x.id, sel.value);
+      };
+      sel.disabled = !!busy;
       if (data.tracks.length) add(info, "small", data.tracks.join(" • "));
       if (data.blocked) add(a, "p", data.blocked).className = "error";
-      btn(
-        row,
-        retry ? "Thử lại" : "Tải MP4",
-        () => start({ quality: sel.value }),
-        true,
-      ).disabled = !!data.blocked || busy || sel.selectedIndex < 0;
+    } else {
+      add(a, "small", "Tự động · Chất lượng cao nhất có sẵn");
+      if (data?.blocked) add(a, "p", data.blocked).className = "error";
     }
+    btn(
+      row,
+      retry ? "Thử lại" : "Tải MP4",
+      () => start({ quality: selection }),
+      true,
+    ).disabled = !!data?.blocked || busy;
     btn(
       row,
       data ? "Đọc lại" : "Phân tích",
