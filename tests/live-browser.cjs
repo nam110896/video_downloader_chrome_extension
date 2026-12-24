@@ -1,4 +1,5 @@
 // Local authorized HTTP fixture only; no production-site requests.
+const { workerOf } = require("./worker.cjs");
 const { chromium } = require("playwright"),
   fs = require("fs"),
   os = require("os"),
@@ -71,8 +72,7 @@ const server = http.createServer((req, res) => {
     ],
   });
   try {
-    const sw =
-      ctx.serviceWorkers()[0] || (await ctx.waitForEvent("serviceworker"));
+    const sw = await workerOf(ctx);
     const p = ctx.pages()[0];
     await p.goto("http://127.0.0.1:" + server.address().port);
     const id = await sw.evaluate(

@@ -1,5 +1,6 @@
 // Real Chromium with the real Companion. Google and Facebook host names are
 // mapped to this machine, so no real service is contacted.
+const { workerOf } = require("./worker.cjs");
 const { chromium } = require("playwright"),
   fs = require("fs"),
   os = require("os"),
@@ -252,9 +253,7 @@ const done = [];
     ],
   });
   try {
-    const sw =
-      ctx.serviceWorkers()[0] ||
-      (await ctx.waitForEvent("serviceworker", { timeout: 12000 }));
+    const sw = await workerOf(ctx);
     // Let Chrome name the files itself, as it does for a user.
     const control = await ctx.newCDPSession(ctx.pages()[0]);
     await control.send("Browser.setDownloadBehavior", { behavior: "default" });

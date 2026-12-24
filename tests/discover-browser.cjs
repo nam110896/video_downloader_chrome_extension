@@ -1,5 +1,6 @@
 // Real Chromium: suggestions on made-up pages. Social host names are mapped to
 // this machine, so no real social site is contacted.
+const { workerOf } = require("./worker.cjs");
 const { chromium } = require("playwright"),
   fs = require("fs"),
   os = require("os"),
@@ -185,9 +186,7 @@ const ok = (name) => done.push(name);
     ],
   });
   try {
-    const sw =
-      ctx.serviceWorkers()[0] ||
-      (await ctx.waitForEvent("serviceworker", { timeout: 12000 }));
+    const sw = await workerOf(ctx);
     // The worker needs a moment before it has registered the page script.
     const ready = () =>
       sw
