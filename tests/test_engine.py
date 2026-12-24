@@ -164,15 +164,19 @@ class Tests(unittest.TestCase):
                 return False
             seen=self.media_server(d,slow)
             merged=[];real=e.merge
-            def check(streams,part,*args):
+            def check(paths,*args):
+                streams=streams_seen[-1]
                 for i,urls in enumerate(streams):
                     want=b''.join((d/Path(urlsplit(u).path).name).read_bytes() for u in urls)
-                    merged.append(part.path(i).read_bytes()==want)
-                return real(streams,part,*args)
+                    merged.append(paths[i].read_bytes()==want)
+                return real(paths,*args)
+            streams_seen=[];load=e.hls
+            def hls(*args):
+                streams_seen.append(load(*args));return streams_seen[-1]
             stats=[];times={}
             for threads in ('4','16'):
                 now[1]=0;begin=time.monotonic()
-                with patch.object(e,'merge',side_effect=check):
+                with patch.object(e,'merge',side_effect=check),patch.object(e,'hls',hls):
                     dest=e.save(self.job(name,threads=threads),out/f'{threads}.mp4',lambda p,t,s=None:stats.append(s),lambda:False)
                 times[threads]=time.monotonic()-begin
                 self.assertTrue(dest.is_file())
@@ -336,6 +340,8 @@ class Tests(unittest.TestCase):
             self.media_server(d,before)
             def fail(job=None,**rules):
                 rule.clear();rule.update({k.replace('_','.'):v for k,v in rules.items()})
+                # A part kept by the case before would be resumed and hide this failure.
+                for old_part in out.glob('.vsd-*'):shutil.rmtree(old_part)
                 path,failure,_=self.attempt(job or self.job(name),out/'x.mp4')
                 self.assertIsNone(path);self.assertFalse((out/'x.mp4').exists())
                 return failure
@@ -349,8 +355,8 @@ class Tests(unittest.TestCase):
                 (fail(m_m3u8=deny),dict(code='ERR_ACCESS_DENIED',stage='playlist',status=403)),
                 (fail(new,m_m3u8=deny),dict(code='ERR_ACCESS_DENIED',stage='playlist',status=403)),
                 (fail(old,m_m3u8=deny),dict(code='ERR_URL_EXPIRED',stage='playlist',status=403)),
-                (fail(dict(self.job(name),quality='9')),dict(code='ERR_RENDITION_NOT_FOUND',stage='playlist')),
-                (fail(m_m3u8=(200,(d/name).read_bytes().replace(b'GROUP-ID="a"',b'GROUP-ID="b"'))),dict(code='ERR_RENDITION_NOT_FOUND',stage='playlist',track='audio')),
+                (fail(dict(self.job(name),quality='9')),dict(code='ERR_QUALITY_NOT_FOUND',stage='playlist')),
+                (fail(m_m3u8=(200,(d/name).read_bytes().replace(b'GROUP-ID="a"',b'GROUP-ID="b"'))),dict(code='ERR_AUDIO_NOT_FOUND',stage='playlist',track='audio')),
                 (fail(v_m3u8=(200,(d/name).read_bytes())),dict(code='ERR_UNSUPPORTED_FORMAT',stage='playlist',reason='nested_master')),
                 (fail(v_m3u8=(200,b'#EXTM3U\n#EXT-X-DISCONTINUITY\nv0.ts\n#EXT-X-ENDLIST')),dict(code='ERR_UNSUPPORTED_FORMAT',stage='playlist',reason='discontinuity')),
                 (fail(v1_ts=(404,b'')),dict(code='ERR_VIDEO_DOWNLOAD',stage='segment',status=404,track='video',part=2)),
@@ -368,8 +374,8 @@ class Tests(unittest.TestCase):
             got=fail(**junk);self.assertEqual((got['code'],got['stage'],got['track']),('ERR_AUDIO_DOWNLOAD','inputs','audio'));self.assertNotEqual(got['exit'],0)
             real=e.inspect
             for i,code in enumerate(('ERR_VIDEO_DOWNLOAD','ERR_AUDIO_DOWNLOAD')):
-                def vanish(streams,part,cancel):
-                    part.path(i).unlink();return real(streams,part,cancel)
+                def vanish(paths,cancel):
+                    paths[i].unlink();return real(paths,cancel)
                 with patch.object(e,'inspect',vanish):
                     got=fail()
                 self.assertEqual((got['code'],got['reason']),(code,'file_missing'))
@@ -393,7 +399,9 @@ class Tests(unittest.TestCase):
             self.assertEqual(mux(lambda *a:b'')['code'],'ERR_OUTPUT_NOT_FOUND')
             self.assertEqual(mux(lambda args,*a:Path(args[-1]).write_bytes(b'x'*999))['code'],'ERR_OUTPUT_INVALID')
             self.assertEqual(mux(lambda args,*rest:real([*args[:-1],'-an',args[-1]],*rest))['code'],'ERR_OUTPUT_AUDIO_MISSING')
-            self.assertEqual(mux(lambda args,*rest:real([*args[:-1],'-vn',args[-1]],*rest))['reason'],'no_video')
+            self.assertEqual(mux(lambda args,*rest:real([*args[:-1],'-vn',args[-1]],*rest))['code'],'ERR_OUTPUT_VIDEO_MISSING')
+            tiny=lambda args,*rest:real([*args[:-1],'-c:v','libx264','-vf','scale=80:44',args[-1]],*rest)
+            self.assertEqual(mux(tiny)['reason'],'size_changed')
             with patch.object(e.shutil,'disk_usage',return_value=MagicMock(free=1)):
                 self.assertEqual(self.attempt(self.job(name),out/'x.mp4')[1]['code'],'ERR_DISK_FULL')
             with patch.dict(e.MP4,video={'hevc'}):
@@ -614,5 +622,145 @@ class Tests(unittest.TestCase):
                     self.assertEqual({s['codec_type'] for s in info['streams']},{'audio','video'})
                     self.assertAlmostEqual(float(info['format']['duration']),3,delta=.15)
                     print(kind,info)
+    def ff(self,*args):
+        subprocess.run(['ffmpeg','-y','-loglevel','error',*map(str,args)],check=True)
+
+    def picture(self,path,size='160x90',seconds=2,codec=('libx264','-preset','ultrafast')):
+        self.ff('-f','lavfi','-i',f'testsrc=s={size}:r=5:d={seconds}','-c:v',*codec,path)
+        return path
+
+    def tone(self,path,codec='aac',seconds=2,hz=440):
+        self.ff('-f','lavfi','-i',f'sine=f={hz}:d={seconds}','-ar','48000','-c:a',codec,path)
+        return path
+
+    def pitch(self,path):
+        """Main tone of a file in Hz, from its zero crossings. Tells the audio tracks apart."""
+        raw=subprocess.check_output(['ffmpeg','-loglevel','error','-ss','0.5','-t','1','-i',str(path),'-ac','1','-ar','8000','-f','s16le','-'])
+        s=struct.unpack(f'<{len(raw)//2}h',raw)
+        return sum(a<0<=b for a,b in zip(s,s[1:]))*8000/len(s)
+
+    def info(self,path):
+        streams=json.loads(subprocess.check_output(['ffprobe','-v','error','-show_entries','stream=codec_type,codec_name,height','-of','json',str(path)]))['streams']
+        return {s['codec_type']:s for s in streams}
+
+    def test_qualities_and_languages(self):
+        """Every quality with every audio language, HLS and DASH."""
+        with tempfile.TemporaryDirectory() as folder:
+            d=Path(folder);out=d/'out';out.mkdir()
+            hls=['-f','hls','-hls_time','1','-hls_list_size','0']
+            for h,size in ((90,'160x90'),(180,'320x180')):
+                self.picture(d/f'{h}.mp4',size)
+                self.ff('-i',d/f'{h}.mp4','-c','copy',*hls,d/f'{h}.m3u8')
+            for name,hz in (('vi-lo',300),('vi-hi',400),('en-hi',900)):
+                self.tone(d/f'{name}.m4a',hz=hz);self.ff('-i',d/f'{name}.m4a','-c','copy',*hls,d/f'{name}.m3u8')
+            def track(group,name,lang,uri,extra=''):
+                return f'#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="{group}",NAME="{name}",LANGUAGE="{lang}"{extra},URI="{uri}.m3u8"\n'
+            (d/'m.m3u8').write_text('#EXTM3U\n'+track('lo','Việt','vi','vi-lo',',DEFAULT=YES')+track('hi','Anh','en','en-hi')+track('hi','Việt','vi','vi-hi',',DEFAULT=YES')+
+                '#EXT-X-STREAM-INF:BANDWIDTH=1,RESOLUTION=160x90,AUDIO="lo"\n90.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=2,RESOLUTION=320x180,AUDIO="hi"\n180.m3u8\n')
+            self.ff('-i',d/'90.mp4','-i',d/'180.mp4','-i',d/'vi-lo.m4a','-i',d/'vi-hi.m4a','-i',d/'en-hi.m4a',
+                *[x for i in range(5) for x in ('-map',i)],'-c','copy','-metadata:s:a:0','language=vi','-metadata:s:a:1','language=vi','-metadata:s:a:2','language=en',
+                '-adaptation_sets','id=0,streams=0,1 id=1,streams=2,3 id=2,streams=4','-seg_duration','1','-f','dash',d/'m.mpd')
+            self.media_server(d)
+            def get(quality,audio,kind='hls'):
+                job=dict(self.job('m.mpd' if kind=='dash' else 'm.m3u8'),type=kind,quality=quality,audio=audio)
+                path,failure,_=self.attempt(job,out/f'{kind}-{quality}-{audio}.mp4')
+                return failure['code'] if failure else (self.info(path)['video']['height'],round(self.pitch(path),-2))
+            self.assertEqual(get('auto','auto'),(180,400))
+            self.assertEqual(get('0','auto'),(90,300))
+            self.assertEqual(get('1','1'),(180,900))
+            # The Vietnamese track of the other group stands for the same choice.
+            self.assertEqual(get('0','2'),(90,300))
+            self.assertEqual(get('0','1'),'ERR_AUDIO_INCOMPATIBLE')
+            self.assertEqual(get('1','7'),'ERR_AUDIO_NOT_FOUND')
+            self.assertEqual(get('1','auto','dash')[0],180)
+            self.assertEqual(get('0','4','dash'),(90,900))
+            self.assertIn(get('0','auto','dash')[1],(300,400))
+            self.assertEqual(get('0','x','dash'),'ERR_AUDIO_NOT_FOUND')
+            self.assertEqual(get('x','auto','dash'),'ERR_QUALITY_NOT_FOUND')
+
+    def test_containers(self):
+        """Audio that MP4 cannot hold becomes AAC. The picture is never re-encoded."""
+        with tempfile.TemporaryDirectory() as folder:
+            d=Path(folder);calls=lambda *a:None
+            clip=self.picture(d/'v.mp4');sound=self.tone(d/'a.ogg','libvorbis')
+            before=[(p.read_bytes(),p.stat().st_mtime_ns) for p in (clip,sound)]
+            q=[]
+            done=e.combine(clip,sound,d/'Bài 1.mp4',calls,lambda:False,q.append)
+            self.assertEqual((done.name,q[-1]['converted'],self.info(done)['audio']['codec_name']),('Bài 1.mp4',True,'aac'))
+            packets=lambda p:subprocess.check_output(['ffmpeg','-loglevel','error','-i',str(p),'-map','0:v','-c','copy','-f','md5','-'])
+            self.assertEqual(packets(clip),packets(done))
+            old=self.picture(d/'v.webm',codec=('libvpx',))
+            with self.assertRaises(e.Problem) as caught:
+                e.combine(old,sound,d/'x.mp4',calls,lambda:False)
+            self.assertEqual(caught.exception.failure['code'],'ERR_CONTAINER_UNSUPPORTED')
+            q.clear();done=e.combine(old,sound,d/'x.mp4',calls,lambda:False,q.append,mkv=True)
+            self.assertEqual((done.name,'converted' in q[-1]),('x.mkv',False))
+            self.assertEqual({k:v['codec_name'] for k,v in self.info(done).items()},dict(video='vp8',audio='vorbis'))
+            with self.assertRaises(e.Problem):
+                e.combine(clip,sound,d/'Bài 1.mp4',calls,lambda:False)
+            # Cancel while FFmpeg is joining the files.
+            real=e.run
+            def cancelled(args,cancel,*rest):
+                # -re reads at playing speed, so the merge is still running when the user cancels.
+                if '-map' in args:args=[args[0],*[x for a in args[1:] for x in (('-re','-i') if a=='-i' else (a,))]]
+                return real(args,lambda:True,*rest) if '-map' in args else real(args,cancel,*rest)
+            with patch.object(e,'run',side_effect=cancelled),self.assertRaisesRegex(e.Problem,'Đã hủy'):
+                e.combine(clip,sound,d/'c.mp4',calls,lambda:False)
+            self.assertFalse((d/'c.mp4').exists());self.assertEqual(list(d.glob('.vsd-*')),[])
+            self.assertEqual(before,[(p.read_bytes(),p.stat().st_mtime_ns) for p in (clip,sound)])
+            # A finished file that lost a track or changed size is refused.
+            both=e.probe(d/'Bài 1.mp4',lambda:False)[0]
+            for bad,code in ((clip,'ERR_OUTPUT_AUDIO_MISSING'),(self.tone(d/'only.m4a'),'ERR_OUTPUT_VIDEO_MISSING')):
+                with self.assertRaises(e.Problem) as caught:
+                    e.verify(bad,both,e.names(both),lambda:False)
+                self.assertEqual(e.failure(caught.exception)['code'],code)
+
+    def test_pairs(self):
+        with tempfile.TemporaryDirectory() as folder:
+            d=Path(folder)
+            clip=self.picture(d/'v.mp4');sound=self.tone(d/'a.m4a')
+            def put(source,name):
+                shutil.copy(source,d/name);return d/name
+            v1,a1=put(clip,'Bài 1.video1080p.mp4'),put(sound,'Bài 1.audio.m4a')
+            v2,a2=put(clip,'Bài 2.mp4'),put(sound,'bài 2.m4a')
+            lone=put(clip,'Bài 3.mp4')
+            twin=[put(clip,'Bài 4.mp4'),put(clip,'Bài 4.video720p.mp4'),put(sound,'Bài 4.m4a')]
+            text=d/'ghi chú.mp4';text.write_text('không phải video')
+            full=d/'đủ.mp4';self.ff('-i',clip,'-i',sound,'-c','copy',full)
+            found,left=e.pairs([v1,a1,v2,a2,lone,*twin,text,full])
+            self.assertEqual(sorted(found),sorted([(v1,a1,'Bài 1'),(v2,a2,'Bài 2')]))
+            self.assertEqual({p for p,_ in left},{lone,*twin,text,full})
+            # Two files picked together are the user's own choice, whatever their names.
+            self.assertEqual(e.pairs([sound,clip])[0],[(clip,sound,'v')])
+            self.assertEqual(e.pairs([clip,lone])[0],[])
+            self.assertEqual(e.mismatch(clip,sound),0)
+            self.assertEqual(e.mismatch(clip,self.tone(d/'long.m4a',seconds=12)),10)
+            # The same steps through the window.
+            app=QApplication.instance() or QApplication([])
+            target=d/'xong';target.mkdir()
+            box=main.QMessageBox
+            with patch.object(main.QFileDialog,'getOpenFileNames',return_value=([str(p) for p in (v1,a1,v2,a2)],'')), \
+                 patch.object(main.QFileDialog,'getExistingDirectory',return_value=str(target)),patch.object(box,'question',return_value=box.Yes) as ask, \
+                 patch.object(main,'auto_destination',side_effect=lambda title,where:where/(title+'.mp4')):
+                w=main.choose_pairs();self.assertIn('Ghép 2 cặp',ask.call_args[0][2])
+                w.button.click()
+                end=time.monotonic()+30
+                while w.task.isRunning() and time.monotonic()<end:
+                    app.processEvents();time.sleep(.02)
+                for _ in range(5):app.processEvents()
+            self.assertEqual(sorted(p.name for p in target.iterdir()),['Bài 1.mp4','Bài 2.mp4'])
+            self.assertTrue(all({'video','audio'}<=set(self.info(p)) for p in target.iterdir()))
+            self.assertIn('Tệp gốc vẫn được giữ',w.label.text());w.close()
+
+    def test_new_messages(self):
+        def read(m):
+            b=json.dumps(m).encode();return main.receive(io.BytesIO(struct.pack('<I',len(b))+b))
+        base=dict(action='download',url='https://example.org/a.m3u8',type='hls',quality='0')
+        self.assertEqual(read(dict(action='merge')),dict(action='merge'))
+        self.assertEqual(read(dict(base,audio='2',container='mkv'))['container'],'mkv')
+        for bad in (dict(action='merge',path='C:/x'),dict(base,container='exe'),dict(base,audio='a'*257),dict(base,audio=3),dict(base,file='x')):
+            with self.assertRaises(Exception,msg=bad):
+                read(bad)
+
 if __name__=='__main__':
     unittest.main()

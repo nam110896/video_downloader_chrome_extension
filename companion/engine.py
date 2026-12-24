@@ -286,14 +286,25 @@ def hls_quality(line):
 def rank(q):
     return q['height'],q['bandwidth']
 
-def hls(url,q,quality=lambda _:None):
+def pick_audio(choices,wanted,lines):
+    """Audio rendition inside the group of the chosen video. Never one from another group."""
+    if wanted=='auto':
+        return max(choices,key=lambda l:(attr(l,'DEFAULT')=='YES',attr(l,'AUTOSELECT')=='YES'))
+    every=[l for l in lines if l.startswith('#EXT-X-MEDIA:') and attr(l,'TYPE')=='AUDIO']
+    require(wanted.isdigit() and int(wanted)<len(every),'Không còn track âm thanh đã chọn','ERR_AUDIO_NOT_FOUND',track='audio')
+    # Each quality can have its own group, so look for the same name and language there.
+    same=[l for l in choices if all(attr(l,k)==attr(every[int(wanted)],k) for k in ('NAME','LANGUAGE'))]
+    require(same,'Track âm thanh đã chọn không thuộc chất lượng này','ERR_AUDIO_INCOMPATIBLE',track='audio')
+    return same[0]
+
+def hls(url,q,quality=lambda _:None,audio='auto'):
     begin('classify')
     lines=playlist(url)
     variants=[i for i,l in enumerate(lines) if l.startswith('#EXT-X-STREAM-INF:')]
     end(kind='master' if variants else 'media')
     if not variants:
         begin('parse')
-        require(q in ('0','auto'),'Không xác định được chất lượng','ERR_RENDITION_NOT_FOUND')
+        require(q in ('0','auto'),'Không xác định được chất lượng','ERR_QUALITY_NOT_FOUND')
         quality(dict(phase='advertised',width=0,height=0,audioMode='unknown'))
         files=media(url,lines)
         end(parts=len(files))
@@ -303,7 +314,7 @@ def hls(url,q,quality=lambda _:None):
     if q=='auto':
         idx=max(variants,key=lambda i:rank(hls_quality(lines[i])))
     else:
-        require(q.isdigit() and int(q)<len(variants),'Không xác định được chất lượng','ERR_RENDITION_NOT_FOUND')
+        require(q.isdigit() and int(q)<len(variants),'Không xác định được chất lượng','ERR_QUALITY_NOT_FOUND')
         idx=variants[int(q)]
     require(idx+1<len(lines) and not lines[idx+1].startswith('#'),'Playlist thiếu URL video')
     video=urljoin(url,lines[idx+1])
@@ -313,18 +324,19 @@ def hls(url,q,quality=lambda _:None):
     begin('audio')
     group=attr(lines[idx],'AUDIO')
     choices=[l for l in lines if l.startswith('#EXT-X-MEDIA:') and attr(l,'TYPE')=='AUDIO' and group and attr(l,'GROUP-ID')==group]
-    if group:require(choices,'Không tìm thấy nhóm âm thanh được khai báo','ERR_RENDITION_NOT_FOUND',track='audio')
+    if group:require(choices,'Không tìm thấy nhóm âm thanh được khai báo','ERR_AUDIO_NOT_FOUND',track='audio')
+    require(choices or audio=='auto','Chất lượng này không có track âm thanh riêng','ERR_AUDIO_INCOMPATIBLE',track='audio')
     if choices:
-        track=max(choices,key=lambda l:(attr(l,'DEFAULT')=='YES',attr(l,'AUTOSELECT')=='YES'))
+        track=pick_audio(choices,audio,lines)
         if attr(track,'URI'):
-            audio=urljoin(url,attr(track,'URI'))
-            streams.append(media(audio,playlist(audio)))
+            sound=urljoin(url,attr(track,'URI'))
+            streams.append(media(sound,playlist(sound)))
     separate=len(streams)>1
     end(mode='separate' if separate else 'unknown',parts=len(streams[1]) if separate else 0)
     quality(dict(phase='advertised',audioMode='separate' if separate else 'unknown',**size))
     return streams
 
-def dash(url,q,quality=lambda _:None):
+def dash(url,q,quality=lambda _:None,audio='auto'):
     begin('classify')
     root=ET.fromstring(get(url))
     end(kind='dash');begin('parse')
@@ -352,9 +364,17 @@ def dash(url,q,quality=lambda _:None):
     if q=='auto' and videos:
         videos=[max(videos,key=lambda pair:rank(dimensions(*pair)))]
     end(variants=len(videos));begin('video')
-    require(len(videos)==1,'Không xác định được chất lượng','ERR_RENDITION_NOT_FOUND')
+    require(len(videos)==1,'Không xác định được chất lượng','ERR_QUALITY_NOT_FOUND')
     valid_audio=[(a,r) for a,r in audios if supported(a,r)]
     require(not audios or valid_audio,'Không hỗ trợ track âm thanh DASH','ERR_UNSUPPORTED_FORMAT',track='audio')
+    if audio!='auto':
+        valid_audio=[(a,r) for a,r in valid_audio if r.get('id')==audio]
+        require(valid_audio,'Không còn track âm thanh đã chọn','ERR_AUDIO_NOT_FOUND',track='audio')
+    elif valid_audio:
+        # Stay in one AdaptationSet: another one can be a different language.
+        kind=lambda pair:inherited(*pair,'mimeType').split('/')[-1]
+        home=next((p for p in valid_audio if kind(p)==kind(videos[0])),valid_audio[0])[0]
+        valid_audio=[max((p for p in valid_audio if p[0] is home),key=lambda p:number(inherited(*p,'bandwidth')))]
     quality(dict(phase='advertised',audioMode='separate' if valid_audio else 'unknown',**dimensions(*videos[0])))
     streams=[]
     for a,r in videos+valid_audio[:1]:
@@ -503,7 +523,7 @@ class Part:
     exactly the same source and quality. No address is written to disk.
     """
     PATTERN=re.compile(r'\.vsd-[0-9a-f]{24}\.part')
-    FILES={'lock','state.json','state.tmp','0.bin','1.bin','result.mp4'}
+    FILES={'lock','state.json','state.tmp','0.bin','1.bin','result.mp4','result.mkv'}
     KEEP=24*3600
 
     def __init__(self,parent,streams):
@@ -517,7 +537,8 @@ class Part:
         except OSError:
             self.lock.close()
             raise Problem('Nguồn này đang được tải','ERR_BUSY')
-        (self.folder/'result.mp4').unlink(missing_ok=True)
+        for name in ('result.mp4','result.mkv'):
+            (self.folder/name).unlink(missing_ok=True)
         try:
             saved=json.loads((self.folder/'state.json').read_text('utf8'))
             require(len(saved)==len(streams))
@@ -713,7 +734,10 @@ def save(job,dest,report,cancel,observe=None,quality=lambda _:None,paused=lambda
 def _save(job,dest,report,cancel,quality,paused,rename,pool):
     tool('ffmpeg'),tool('ffprobe')
     require(not dest.exists() and dest.suffix.lower()=='.mp4','Chọn tên MP4 mới')
-    streams={'hls':hls,'dash':dash}[job['type']](job['url'],job['quality'],quality)
+    advertised=[]
+    def declare(event):
+        advertised.append(event);quality(event)
+    streams={'hls':hls,'dash':dash}[job['type']](job['url'],job['quality'],declare,job.get('audio','auto'))
     diagnostic('format',code='ok')
     _stage.set('segment')
     begin('download',parts=sum(map(len,streams)))
@@ -722,7 +746,7 @@ def _save(job,dest,report,cancel,quality,paused,rename,pool):
         download(streams,part,report,cancel,paused,pool)
         part.finish()
         end(bytes=sum(size for _,size in part.tracks))
-        dest=merge(streams,part,dest,report,cancel,quality,rename)
+        dest=merge([part.path(i) for i in range(len(streams))],part.folder,dest,report,cancel,quality,rename,job.get('container')=='mkv',advertised[-1] if advertised else {})
     except (Refused,Offline):
         part.keep()
         raise
@@ -775,44 +799,43 @@ def download(streams,part,report,cancel,paused,pool):
 
     transfer(streams,[n for n,_ in part.tracks],pool,cancel,paused,meter.add,write,tick)
 
-LOCAL=['-protocol_whitelist','file','-format_whitelist','mov,mpegts,aac,mp3,ac3,eac3,matroska,webm']
-FIELDS='stream=codec_type,codec_name,width,height,start_time,duration:format=duration'
+LOCAL=['-protocol_whitelist','file','-format_whitelist','mov,mpegts,aac,mp3,ac3,eac3,ogg,flac,wav,matroska,webm']
+FIELDS='stream=codec_type,codec_name,width,height,start_time,duration:stream_disposition=attached_pic:format=duration'
 # Codecs that FFmpeg can copy into MP4 without transcoding.
 MP4={'video':{'h264','hevc','av1','vp9','mpeg4','mpeg2video','mpeg1video'},
-     'audio':{'aac','mp3','mp2','ac3','eac3','opus','flac','alac','dts','vorbis'}}
+     'audio':{'aac','mp3','mp2','ac3','eac3','opus','flac','alac','dts'}}
 
 def probe(path,cancel):
     """First stream of each kind, and the duration in seconds."""
     info=json.loads(run([tool('ffprobe'),'-v','error',*LOCAL,'-show_entries',FIELDS,'-of','json',str(path)],cancel))
-    kinds={s['codec_type']:s for s in reversed(info.get('streams',[])) if s.get('codec_name') and s.get('codec_type')}
+    # Cover art in a music file is not a video track.
+    kinds={s['codec_type']:s for s in reversed(info.get('streams',[]))
+           if s.get('codec_name') and s.get('codec_type') and not s.get('disposition',{}).get('attached_pic')}
     try:
         seconds=float(info['format']['duration'])
     except (KeyError,ValueError):
         seconds=0
     return kinds,seconds
 
-def inspect(streams,part,cancel):
-    """Check downloaded tracks before merging. Returns the stream to use for each kind."""
+def inspect(paths,cancel):
+    """Check the tracks before merging. Returns the stream to use for each kind."""
     chosen={}
-    for i in range(len(streams)):
+    for i,path in enumerate(paths):
         track='audio' if i else 'video'
         lost='ERR_AUDIO_DOWNLOAD' if i else 'ERR_VIDEO_DOWNLOAD'
-        path=part.path(i)
-        require(path.is_file() and path.stat().st_size,'Thiếu tệp '+('âm thanh' if i else 'video')+' đã tải',lost,reason='file_missing',track=track)
+        require(path.is_file() and path.stat().st_size,'Thiếu tệp '+('âm thanh' if i else 'video'),lost,reason='file_missing',track=track)
         try:
             kinds,_=probe(path,cancel)
         except Problem as e:
             if e.detail.get('reason')=='tool_missing' or str(e)=='Đã hủy':
                 raise
-            raise Problem('Dữ liệu đã tải không đọc được',lost,track=track,**e.detail)
-        if len(streams)>1:
-            require(track in kinds,'Track đã tải không đúng loại',lost,reason='no_'+track,track=track)
+            raise Problem('Dữ liệu không đọc được',lost,track=track,**e.detail)
+        if len(paths)>1:
+            require(track in kinds,'Track không đúng loại',lost,reason='no_'+track,track=track)
             chosen[track]=kinds[track]
         else:
-            require('video' in kinds or 'audio' in kinds,'Dữ liệu đã tải không có hình hoặc tiếng',lost,reason='no_video',track=track)
+            require('video' in kinds or 'audio' in kinds,'Dữ liệu không có hình hoặc tiếng',lost,reason='no_video',track=track)
             chosen={k:v for k,v in kinds.items() if k in MP4}
-    for kind,s in chosen.items():
-        require(s['codec_name'] in MP4[kind],'Codec '+s['codec_name']+' không ghép được vào MP4 nếu không mã hóa lại','ERR_CONTAINER_UNSUPPORTED',track=kind,codec=s['codec_name'])
     return chosen
 
 def names(kinds):
@@ -826,50 +849,80 @@ def vacant(path):
             return p
     raise Problem('Quá nhiều tệp trùng tên','ERR_FILE_WRITE')
 
-def merge(streams,part,dest,report,cancel,quality,rename):
-    separate=len(streams)>1
-    _stage.set('inputs');begin('inputs')
-    report(95,'Đang kiểm tra dữ liệu')
-    source=inspect(streams,part,cancel)
-    end(**names(source))
-    _stage.set('merge');begin('mux')
-    diagnostic(code='started')
-    report(96,'Đang ghép MP4')
+def mux(paths,source,out,cancel):
+    """Join the tracks without touching the picture. Returns the expected codecs."""
     args=[tool('ffmpeg'),'-v','error','-nostdin','-n']
-    for i in range(len(streams)):
-        args+=[*LOCAL,'-i',str(part.path(i))]
+    for path in paths:
+        args+=[*LOCAL,'-i',str(path)]
+    expected=names(source)
     if 'video' in source:
-        args+=['-map','0:v:0']
+        args+=['-map','0:v:0','-c:v','copy']
     if 'audio' in source:
-        args+=['-map','1:a:0' if separate else '0:a:0']
-    out=part.folder/'result.mp4'
-    run(args+['-c','copy','-movflags','+faststart',str(out)],cancel,'ERR_MUX_FAILED')
-    end(exit=0)
-    _stage.set('verify');begin('output')
-    report(98,'Đang kiểm tra MP4')
+        args+=['-map',f'{len(paths)-1}:a:0']
+        if source['audio']['codec_name'] in MP4['audio'] or out.suffix=='.mkv':
+            args+=['-c:a','copy']
+        else:
+            args+=['-c:a','aac','-b:a','192k'];expected['audioCodec']='aac'
+    if out.suffix=='.mp4':
+        args+=['-movflags','+faststart']
+    run(args+[str(out)],cancel,'ERR_MUX_FAILED')
+    return expected
+
+def verify(out,source,expected,cancel):
     require(out.is_file() and out.stat().st_size,'Không tìm thấy tệp sau khi ghép','ERR_OUTPUT_NOT_FOUND')
     try:
         kinds,seconds=probe(out,cancel)
     except Problem as e:
         if str(e)=='Đã hủy' or e.detail.get('reason')=='tool_missing':
             raise
-        raise Problem('MP4 không hợp lệ','ERR_OUTPUT_INVALID',**e.detail)
+        raise Problem('Tệp sau khi ghép không hợp lệ','ERR_OUTPUT_INVALID',**e.detail)
     require('audio' not in source or 'audio' in kinds,'Tệp sau khi ghép không có tiếng','ERR_OUTPUT_AUDIO_MISSING')
-    require('video' not in source or 'video' in kinds,'Tệp sau khi ghép không có hình','ERR_OUTPUT_INVALID',reason='no_video')
-    require(names(kinds)==names(source),'Codec thay đổi sau khi ghép','ERR_OUTPUT_INVALID',reason='codec_changed')
-    require(seconds>0,'MP4 không hợp lệ','ERR_OUTPUT_INVALID',reason='no_duration')
+    require('video' not in source or 'video' in kinds,'Tệp sau khi ghép không có hình','ERR_OUTPUT_VIDEO_MISSING')
+    require(names(kinds)==expected,'Codec thay đổi sau khi ghép','ERR_OUTPUT_INVALID',reason='codec_changed')
+    require(seconds>0,'Tệp không có thời lượng','ERR_OUTPUT_INVALID',reason='no_duration')
+    if 'video' in kinds:
+        size=[tuple(number(k['video'].get(d)) for d in ('width','height')) for k in (source,kinds)]
+        require(all(size[1]),'Tệp không có kích thước hình','ERR_OUTPUT_INVALID',reason='no_size')
+        require(size[0]==size[1],'Độ phân giải thay đổi sau khi ghép','ERR_OUTPUT_INVALID',reason='size_changed')
+    return kinds,seconds
+
+def merge(paths,work,dest,report,cancel,quality,rename=None,mkv=False,advertised={}):
+    """Merge one or two local files in the work folder, verify, then publish without overwriting."""
+    separate=len(paths)>1
+    _stage.set('inputs');begin('inputs')
+    report(95,'Đang kiểm tra dữ liệu')
+    source=inspect(paths,cancel)
+    suffix='.mp4'
+    if 'video' in source and source['video']['codec_name'] not in MP4['video']:
+        name=source['video']['codec_name']
+        require(mkv,'Hình '+name+' không lưu được trong MP4 nếu không mã hóa lại','ERR_CONTAINER_UNSUPPORTED',track='video',codec=name)
+        suffix='.mkv'
+    end(**names(source))
+    _stage.set('merge');begin('mux')
+    diagnostic(code='started')
+    report(96,'Đang ghép MP4')
+    out=work/('result'+suffix)
+    expected=mux(paths,source,out,cancel)
+    end(exit=0)
+    _stage.set('verify');begin('output')
+    report(98,'Đang kiểm tra MP4')
+    kinds,seconds=verify(out,source,expected,cancel)
     require(not cancel(),'Đã hủy')
     video=kinds.get('video',{});width,height=number(video.get('width')),number(video.get('height'))
-    require('video' not in kinds or (width and height),'MP4 không hợp lệ','ERR_OUTPUT_INVALID',reason='no_size')
     result=dict(phase='verified',width=width,height=height,audio='audio' in kinds,
-                audioMode='only' if 'video' not in kinds else 'separate' if separate else 'single')
+                audioMode='only' if not video else 'separate' if separate else 'single')
     gap=drift(video,kinds['audio']) if separate else 0
     if gap:
         result['drift']=gap
+    if expected!=names(source):
+        result['converted']=True
+    if height and advertised.get('height') and advertised['height']!=height:
+        result['declared']=advertised['height']
     if rename:
         dest=rename(height)
-    if 'video' not in kinds:
-        dest=vacant(dest.with_suffix('.m4a'))
+    final='.m4a' if not video else suffix
+    if dest.suffix.lower()!=final:
+        dest=vacant(dest.with_suffix(final))
     if os.name=='nt':
         out.rename(dest)
     else:
@@ -877,8 +930,65 @@ def merge(streams,part,dest,report,cancel,quality,rename):
     require(dest.is_file() and dest.stat().st_size,'Không tìm thấy tệp đã lưu','ERR_OUTPUT_NOT_FOUND')
     quality(result)
     diagnostic('verify',code='ok')
-    end(container='mp4' if 'video' in kinds else 'm4a',width=width,height=height,seconds=round(seconds),streams=len(kinds),**names(kinds))
+    end(container=final[1:],width=width,height=height,seconds=round(seconds),streams=len(kinds),**names(kinds))
     return dest
+
+# File names written by common Drive tools: "Bài 1.video1080p.mp4" with "Bài 1.audio.m4a".
+TRACK=re.compile(r'(.+?)\.(?:(audio)|video(?:\d+p\d*)?)\.(?:mp4|webm|mkv|mov|m4v|m4a|weba|aac|mp3|opus|ogg)',re.I)
+
+def pairs(paths,cancel=lambda:False):
+    """Pair files the user picked. Returns ([(video, audio, title)], [(path, reason)]).
+
+    Two files are a pair the user confirmed. With more files, the name has to
+    match exactly. Anything ambiguous is returned as a leftover, never guessed.
+    """
+    kinds={}
+    left=[]
+    for path in dict.fromkeys(paths):
+        try:
+            kinds[path]=probe(path,cancel)[0]
+        except Problem as e:
+            if str(e)=='Đã hủy' or e.detail.get('reason')=='tool_missing':
+                raise
+            left.append((path,'không đọc được'))
+    for path in [p for p,k in kinds.items() if {'video','audio'}<=set(k)]:
+        left.append((path,'đã có đủ hình và tiếng, không cần ghép'));del kinds[path]
+    def title(path):
+        m=TRACK.fullmatch(path.name)
+        return m[1] if m else path.stem
+    groups={}
+    for path in kinds:
+        groups.setdefault('' if len(paths)==2 else title(path).casefold(),[]).append(path)
+    found=[]
+    for group in groups.values():
+        videos=[p for p in group if 'video' in kinds[p]];audios=[p for p in group if 'audio' in kinds[p]]
+        if len(videos)==len(audios)==1:
+            found.append((videos[0],audios[0],title(videos[0])))
+        else:
+            why='thiếu tệp tiếng cùng tên' if not audios else 'thiếu tệp hình cùng tên' if not videos else 'có nhiều tệp cùng tên, hãy chọn riêng từng cặp'
+            left+=[(p,why) for p in group]
+    return found,left
+
+def mismatch(video,audio,cancel=lambda:False):
+    """Seconds by which two files differ in length, or 0 when that is acceptable."""
+    a,b=(probe(p,cancel)[1] for p in (video,audio))
+    return round(abs(a-b)) if a and b and abs(a-b)>max(3,.01*max(a,b)) else 0
+
+def combine(video,audio,dest,report,cancel,quality=lambda _:None,mkv=False):
+    """Merge two local files. The originals are only read."""
+    require(not dest.exists(),'Chọn tên tệp mới','ERR_FILE_WRITE')
+    need=video.stat().st_size+audio.stat().st_size+32*1024**2
+    require(shutil.disk_usage(dest.parent).free>need,'Thiếu dung lượng','ERR_DISK_FULL')
+    token=_stage.set('inputs')
+    try:
+        # Next to the target, so that publishing is a rename on the same disk.
+        with tempfile.TemporaryDirectory(prefix='.vsd-merge-',dir=dest.parent) as work:
+            return merge([video,audio],Path(work),dest,report,cancel,quality,mkv=mkv)
+    except Exception as exc:
+        exc.failure=failure(exc)
+        raise
+    finally:
+        _stage.reset(token)
 
 def drift(video,audio):
     """Seconds by which separate tracks disagree, or 0 when they fit."""

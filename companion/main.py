@@ -1,7 +1,7 @@
 import json, os, re, struct, sys, threading, time, unicodedata
 from pathlib import Path
 from urllib.parse import urlsplit
-from engine import convert_recording, save, Problem, tool, vacant
+from engine import combine, convert_recording, mismatch, pairs, save, Problem, tool, vacant
 from PySide6.QtCore import QThread, Signal, QSettings, Qt, QStandardPaths, QTimer
 from PySide6.QtWidgets import (QApplication,QFileDialog,QInputDialog,QLabel,
                                QMessageBox,QProgressBar,QPushButton,QVBoxLayout,QWidget)
@@ -61,12 +61,13 @@ def receive(f):
             raise ValueError()
         data.extend(b)
     m=json.loads(data)
-    if m=={'action':'ping'}:
+    if m in ({'action':'ping'},{'action':'merge'}):
         return m
-    if (not isinstance(m,dict) or not {'action','url','type','quality'}<=set(m)<={'action','url','type','quality','title','threads','naming'} or
+    if (not isinstance(m,dict) or not {'action','url','type','quality'}<=set(m)<={'action','url','type','quality','title','threads','naming','audio','container'} or
         not all(isinstance(v,str) for v in m.values()) or m['action']!='download' or
         m['type'] not in ('hls','dash') or len(m['quality'])>256 or len(m.get('title',''))>400 or
         m.get('threads','8') not in ('4','8','16') or m.get('naming','title') not in ('title','quality') or
+        len(m.get('audio',''))>256 or m.get('container','mp4') not in ('mp4','mkv') or
         not re.fullmatch(r'https?://[!-~]{1,16376}',m['url']) or
         not urlsplit(m['url']).hostname or '@' in urlsplit(m['url']).netloc):
         raise ValueError()
@@ -115,10 +116,21 @@ class Task(QThread):
         # The real height is known only after FFprobe has read the finished file.
         return auto_destination(self.job['title'],self.dest.parent,f' {height}p' if height else '')
 
+    def merge_all(self):
+        done=0
+        for n,(video,audio,title) in enumerate(self.job['pairs'],1):
+            self.job['current']=title
+            step=lambda p,text:self.progress.emit(p,f"{n}/{len(self.job['pairs'])} • {text}")
+            self.dest=combine(video,audio,auto_destination(title,self.job['folder']),step,self.isInterruptionRequested,self.quality.emit,self.job['mkv'])
+            done+=1;self.job['done']=done
+        self.progress.emit(100,'Hoàn tất')
+
     def run(self):
         self.result='Hoàn tất';self.failure=None
         try:
-            if self.job["type"]=="webm":
+            if self.job['type']=='pair':
+                self.merge_all()
+            elif self.job["type"]=="webm":
                 convert_recording(self.job["source"],self.dest,self.progress.emit,self.isInterruptionRequested)
             else:
                 rename=self.with_quality if 'title' in self.job and self.job.get('naming')=='quality' else None
@@ -143,16 +155,18 @@ class Window(QWidget):
         box=QVBoxLayout(self)
         self.info=QLabel()
         self.info.setTextFormat(Qt.PlainText)
-        self.info.setText(safe_title(job['title']) if self.auto else job['source'].name if job['type']=='webm' else job['type'].upper()+' • '+urlsplit(job['url']).hostname+' • ID '+job['quality'])
+        self.info.setText(safe_title(job['title']) if self.auto else f"Ghép {len(job['pairs'])} cặp video + audio" if job['type']=='pair' else job['source'].name if job['type']=='webm' else job['type'].upper()+' • '+urlsplit(job['url']).hostname+' • ID '+job['quality'])
         self.bar=QProgressBar()
         self.label=QLabel('Chuẩn bị tải vào Downloads' if self.auto else 'Chờ chọn nơi lưu')
         self.button=QPushButton('Hủy' if self.auto else 'Chọn nơi lưu và tải')
         if self.auto:self.button.setEnabled(False)
         if job['type']=='webm':
             self.button.setText('Chọn MP4 mới và chuyển đổi')
+        if job['type']=='pair':
+            self.button.setText('Ghép')
         self.hold=QPushButton('Tạm dừng')
         self.hold.setEnabled(False)
-        self.hold.setVisible(job['type']!='webm')
+        self.hold.setVisible(job['type'] in ('hls','dash'))
         self.hold.clicked.connect(self.toggle)
         self.history=QPushButton('Lịch sử Companion')
         for w in [self.info,self.bar,self.label,self.hold,self.button,self.history]:
@@ -221,6 +235,14 @@ class Window(QWidget):
             self.button.setEnabled(False)
             self.label.setText('Đang hủy…')
             return
+        if self.job['type']=='pair':
+            folder=QFileDialog.getExistingDirectory(self,'Chọn thư mục lưu tệp đã ghép',str(self.job['pairs'][0][0].parent))
+            if folder:
+                self.job['folder']=Path(folder)
+                # Finished pairs are not merged again on a retry.
+                self.job['pairs']=self.job['pairs'][self.job.pop('done',0):]
+                self.begin(self.job['folder']/'MP4')
+            return
         name,_=QFileDialog.getSaveFileName(self,'Lưu thành tệp mới',str(Path(self.settings.value('folder',str(Path.home())))/'Video.mp4'),'MP4 (*.mp4)')
         if not name:
             return
@@ -246,10 +268,14 @@ class Window(QWidget):
                 self.publish('cancelled')
             else:
                 self.publish('failed',error=self.task.failure or UNKNOWN)
-        self.label.setText(result+' • Đóng cửa sổ để tải nguồn khác.')
+        if self.job['type']=='pair' and result!='Hoàn tất':
+            result=f"{self.job.get('current','')}: {result} (đã ghép {self.job.get('done',0)}/{len(self.job['pairs'])} cặp)"
+        self.label.setText(result+(' • Tệp gốc vẫn được giữ.' if self.job['type']=='pair' else ' • Đóng cửa sổ để tải nguồn khác.'))
         self.label.setWordWrap(True)
         self.button.setEnabled(True)
         self.button.setText('Chọn tệp khác' if result=='Hoàn tất' else 'Thử lại')
+        if self.job['type']=='pair' and result=='Hoàn tất':
+            self.button.setVisible(False)
         row=time.strftime('%Y-%m-%d %H:%M')+' • '+self.task.dest.name+' • '+result
         self.settings.setValue('history','\n'.join([row]+self.settings.value('history','').splitlines()[:19]))
         if self.auto:
@@ -266,13 +292,40 @@ class Window(QWidget):
                 self.publish('cancelled')
             event.accept()
 
+def choose_pairs(parent=None):
+    """Let the user pick local files, confirm the pairs and return a window, or None."""
+    names,_=QFileDialog.getOpenFileNames(parent,'Chọn tệp hình và tệp tiếng (chọn cả hai cùng lúc)','','Video và âm thanh (*.mp4 *.m4v *.mov *.mkv *.webm *.m4a *.weba *.aac *.mp3 *.opus *.ogg *.flac *.wav)')
+    if not names:
+        return None
+    found,left=pairs([Path(n) for n in names])
+    skipped='\n'.join(f'• {p.name}: {why}' for p,why in left[:15])
+    if not found:
+        QMessageBox.warning(parent,'VSD','Chưa tìm thấy cặp nào để ghép.\n'+(skipped or 'Hãy chọn một tệp hình và một tệp tiếng.'))
+        return None
+    lines=[]
+    for video,audio,title in found[:15]:
+        gap=mismatch(video,audio)
+        lines.append(f'• {title}\n   {video.name} + {audio.name}'+(f'\n   ⚠ Lệch nhau khoảng {gap} giây. Kiểm tra có đúng cặp không.' if gap else ''))
+    if len(found)>15:
+        lines.append(f'… và {len(found)-15} cặp khác')
+    text=f'Ghép {len(found)} cặp sau?\n'+'\n'.join(lines)+('\n\nBỏ qua:\n'+skipped if skipped else '')
+    if QMessageBox.question(parent,'VSD',text)!=QMessageBox.Yes:
+        return None
+    # Used only for a picture that MP4 cannot hold. Nothing is re-encoded.
+    return Window(dict(type='pair',pairs=found,mkv=True))
+
 def main():
     app=QApplication([sys.argv[0]])
     if len(sys.argv)==1:
         try:
             choice,ok=QInputDialog.getItem(None,'Video Stream Downloader','Chức năng',
-                ['Đăng ký hoặc gỡ Companion','MP4 từ bản ghi WebM'],0,False)
-            if ok and choice.startswith('MP4'):
+                ['Đăng ký hoặc gỡ Companion','MP4 từ bản ghi WebM','Ghép video + audio có sẵn'],0,False)
+            if ok and choice.startswith('Ghép'):
+                window=choose_pairs()
+                if window:
+                    window.show()
+                    return app.exec()
+            elif ok and choice.startswith('MP4'):
                 source,_=QFileDialog.getOpenFileName(None,'Mở bản ghi WebM','','WebM (*.webm)')
                 if source:
                     window=Window(dict(type='webm',source=Path(source)))
@@ -288,9 +341,19 @@ def main():
     src,dst=streams()
     job=receive(src)
     tool('ffmpeg');tool('ffprobe')
-    payload=json.dumps(dict(ok=True,progress=True,turbo=True,**({'oneClick':True} if 'title' in job else {}))).encode()
+    payload=json.dumps(dict(ok=True,progress=True,turbo=True,multi=True,**({'oneClick':True} if 'title' in job else {}))).encode()
     dst.write(struct.pack('<I',len(payload))+payload);dst.flush()
     if job['action']=='ping':
+        return 0
+    if job['action']=='merge':
+        try:
+            window=choose_pairs()
+        except (OSError,Problem) as e:
+            QMessageBox.warning(None,'VSD',str(e) if isinstance(e,Problem) else 'Không đọc được tệp đã chọn.')
+            return 1
+        if window:
+            window.show();window.raise_()
+            return app.exec()
         return 0
     window=Window(job,dst)
     if window.auto:
