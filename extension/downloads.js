@@ -169,7 +169,12 @@ function sendNative(key, x, quality, tab, title, options) {
           reject(Error("ERR_COMPANION_DISCONNECTED"));
           return;
         }
-        if (!r.oneClick || !r.control) {
+        // Companions before 1.11 cannot leave the audio track out.
+        if (
+          !r.oneClick ||
+          !r.control ||
+          (options.audio === "none" && !r.videoOnly)
+        ) {
           finished = true;
           port.disconnect();
           ports.delete(key);
@@ -468,7 +473,8 @@ async function start(x, m) {
       const audio = m.audio || "auto";
       if (audio !== "auto" && !x.analysis?.audios?.some((v) => v.id === audio))
         throw Error("ERR_AUDIO_NOT_FOUND");
-      const { threads, nameQuality, mkv } = await L.get({
+      const { threads, nameQuality, mkv, autoMerge } = await L.get({
+        autoMerge: true,
         threads: 8,
         nameQuality: false,
         mkv: false,
@@ -476,7 +482,7 @@ async function start(x, m) {
       return await sendNative(key, x, m.quality, m.tab, movieTitle(m.title), {
         threads: [4, 8, 16].includes(threads) ? String(threads) : "8",
         naming: nameQuality ? "quality" : "title",
-        audio,
+        audio: autoMerge ? audio : "none",
         container: mkv ? "mkv" : "mp4",
       });
     }
@@ -514,6 +520,7 @@ async function start(x, m) {
     await update(key, code === "ERR_CANCELLED" ? "cancelled" : "failed", {
       error: code,
     });
+    Suggest.tell(m.tab);
     throw e;
   } finally {
     running.delete(key);
@@ -593,6 +600,7 @@ async function analyze(x, tab, parsed) {
     await S.set({ [k]: data });
     await badge(tab, data.items.filter((y) => !isSub(y) && !y.group).length);
   });
+  Suggest.tell(tab);
   return analysis;
 }
 // Requests are accepted only from this extension's popup. URLs come from observed responses.
@@ -605,6 +613,12 @@ async function handle(m) {
     const page = await chrome.tabs.get(m.tab).catch(() => null);
     if (providerOf(page?.url))
       throw Error("ERR_PROVIDER_OFFICIAL_OFFLINE_ONLY");
+    if (m.action === "download" && page?.url) {
+      const site = adapterFor(new URL(page.url).hostname);
+      const x = (await jobFor("tab" + m.tab))?.items.find((i) => i.id === m.id);
+      if (x && !isSub(x) && (site.notice || site.partial(x)))
+        throw Error("ERR_PLATFORM_DOWNLOAD_ONLY");
+    }
   }
   if (m.action === "scan") return scanPlayers(m.tab);
   if (m.action === "ping") {
@@ -689,13 +703,15 @@ async function handle(m) {
   throw Error("ERR_UNSUPPORTED_FORMAT");
 }
 chrome.runtime.onMessage.addListener((m, s, reply) => {
+  if (m?.discover) return false;
+  const page = s.url?.replace(/#\d+$/, "");
   const manager =
     s.url?.split("#")[0] === chrome.runtime.getURL("servers.html");
   const guide =
     m?.action === "ping" && s.url === chrome.runtime.getURL("setup.html");
   if (
     s.id !== chrome.runtime.id ||
-    (!manager && !guide && s.url !== chrome.runtime.getURL("index.html"))
+    (!manager && !guide && page !== chrome.runtime.getURL("index.html"))
   )
     return false;
   if (m?.batch && !manager) return false;

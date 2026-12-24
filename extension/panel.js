@@ -84,6 +84,12 @@ function reportText() {
     JSON.stringify(lastReport, null, 2)
   );
 }
+const SUGGESTION_STATES = {
+  on: "Đang bật",
+  badge_only: "Chỉ biểu tượng",
+  off: "Đang tắt",
+  off_for_site: "Tắt cho trang này",
+};
 const yesNo = (v) => (v === undefined ? "Chưa rõ" : v ? "Có" : "Không");
 function metric(name, value) {
   const row = add($("metrics"), "div");
@@ -143,6 +149,23 @@ function showReport(d) {
     metric("Khung đã quét / thẻ video", d.scan.frames + " / " + d.scan.videos);
     metric("Hiển thị / khớp URL mạng", d.scan.visible + " / " + d.scan.matched);
     metric("Blob / URL chưa khớp", d.scan.blob + " / " + d.scan.unmatched);
+  }
+  const v = d.discovery;
+  if (v) {
+    metric("Trang hiện tại", tab.url ? new URL(tab.url).hostname : "—");
+    metric("Gợi ý tải", SUGGESTION_STATES[v.suggestions] || "Chưa rõ");
+    metric("Bộ nhận diện · khung", v.adapter + " · " + v.frames);
+    metric(
+      "Video: có / thấy / đang phát",
+      [v.found, v.visible, v.playing].join(" / "),
+    );
+    metric("Đã ghép nguồn / được gợi ý", v.matched + " / " + v.offered);
+    metric("Trạng thái tải", v.states.join(", ") || "—");
+    metric(
+      "Nguồn / chất lượng / tiếng / phụ đề",
+      [v.candidates, v.formats, v.audioTracks, v.subtitleTracks].join(" / "),
+    );
+    metric("Lỗi gần đây", v.errors?.join(", ") || "Không có");
   }
   if (d.trace) {
     metric("Lỗi iframe / lỗi media", pair("frameErrors", "mediaErrors"));

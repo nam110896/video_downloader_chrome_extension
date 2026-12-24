@@ -4,6 +4,7 @@ importScripts(
   "analysis.js",
   "subtitles.js",
   "tasks.js",
+  "adapters.js",
 );
 const S = chrome.storage.session,
   L = chrome.storage.local;
@@ -76,7 +77,9 @@ function serialize(fn) {
   });
   return result;
 }
-function badge(id, count) {
+async function badge(id, count) {
+  const { badge: shown } = await L.get({ badge: true });
+  if (!shown) count = 0;
   return chrome.action
     .setBadgeText({ tabId: id, text: count ? String(count) : "" })
     .catch(() => warn("Tab closed"));
@@ -146,6 +149,7 @@ function flush(id) {
       await S.set({ [key]: value });
     }
     await badge(id, items.filter((x) => !isSub(x) && !x.group).length);
+    if (batch.items.size) Suggest.tell(id);
   });
 }
 function flushAll() {
@@ -234,6 +238,7 @@ function detect(d) {
     size,
     frame: d.frameId,
     parent: d.parentFrameId,
+    at: Date.now(),
     lang: languageTag(header("content-language")),
     vi:
       /^vi\b/i.test(header("content-language")) ||
@@ -260,6 +265,7 @@ chrome.webRequest.onResponseStarted.addListener(onResponse, urls, [
 chrome.tabs.onRemoved.addListener((id) => {
   expireTrace(id);
   Live.clear(id);
+  Suggest.forget(id);
   clearTab(id, true);
 });
 function alarm() {
@@ -294,5 +300,5 @@ chrome.alarms.onAlarm.addListener(() =>
     }
   }),
 );
-importScripts("player.js", "downloads.js");
+importScripts("suggest.js", "player.js", "downloads.js");
 if (chrome.offscreen) importScripts("capture-worker.js");

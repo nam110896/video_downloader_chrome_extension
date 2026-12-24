@@ -10,7 +10,7 @@ export default [
         ...globals.serviceworker,
         chrome: "readonly",
         ...Object.fromEntries(
-          "labels messages describe problem active transition isSub stream identity parseMedia toSrt checkVideo readSource S serialize flush clearTab warn pending badge fingerprint storageFailure reportResponse diagnostic expireTrace urls onResponse L jobFor taskReport addStep closeSteps safeFields whole chromeFailure PLACES REASONS PROVIDERS providerOf openGuide exportReport opened trackKind languageTag languageName TRACK_KINDS SUB_FORMATS convertTrack publicAddress publicIP itemTrack trackReport exportReport audioChoices qualityName scanPlayers setupPanel $ bind add request tab notify sync Live bestVariant"
+          "labels messages describe problem active transition isSub stream identity parseMedia toSrt checkVideo readSource S serialize flush clearTab warn pending badge fingerprint storageFailure reportResponse diagnostic expireTrace urls onResponse L jobFor taskReport addStep closeSteps safeFields whole chromeFailure PLACES REASONS PROVIDERS providerOf adapterFor linesOf Suggest openGuide exportReport opened trackKind languageTag languageName TRACK_KINDS SUB_FORMATS convertTrack publicAddress publicIP itemTrack trackReport exportReport audioChoices qualityName scanPlayers setupPanel $ bind add request tab notify sync Live bestVariant"
             .split(" ")
             .map((k) => [k, "readonly"]),
         ),

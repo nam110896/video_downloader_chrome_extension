@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Video Stream Downloader",
-  "version": "1.10.0",
+  "version": "1.11.0",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtlLzr1YKujNUXNFSF41Zemv9/Dte+F7pkdaQZ3qq3UoAFP0/VmsJVPGxOl3ljj10uy6rg6WOx41u6wU/63sbzmo+gOQKQzi6KPw/e+2CEiHVjr56l9jgVUX2CI6KbTLL4UcgJMhtGdDNwM3gPPheWJ/wMKPskLouJNa+xHE0BDgCwbGk2rzXolMwOh1Sk+mqjRPNQacDHtdc62w3TfQPv+YyG6SItq1WfpTqyfhNe6KsbZYv4VN4GU9l9cjcIdR30IEzMMsy/Bu1e2BgI4YPmQ+MHXrTJNPxKp+97LoOnMWej9RfiXPAdT/6fFO9PDFCbxPT+z+FBZQ2q36aya6CrQIDAQAB",
   "description": "Tìm video và phụ đề rời trong tab đang xem. Chỉ tải khi bạn yêu cầu.",
   "permissions": [
@@ -15,6 +15,7 @@
     "alarms",
     "nativeMessaging"
   ],
+  "optional_permissions": ["notifications"],
   "host_permissions": ["http://*/*", "https://*/*"],
   "background": {
     "service_worker": "worker.js"

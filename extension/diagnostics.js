@@ -229,6 +229,14 @@ async function diagnostic(m) {
     out.storage = result[test] === 1;
     const rows = result["tab" + m.tab]?.items || [];
     out.scan = result["tab" + m.tab]?.scan;
+    const page = await chrome.tabs.get(m.tab);
+    if (/^https?:/.test(page.url || "")) {
+      out.discovery = await Suggest.snapshot(page, rows);
+      out.discovery.errors = rows
+        .map((x) => result["job:" + x.id]?.error)
+        .filter(Boolean)
+        .slice(-5);
+    }
     out.sources = rows.length;
     out.manifests = rows.filter(stream).length;
     out.parsed = rows.filter(
