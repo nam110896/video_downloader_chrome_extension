@@ -1,76 +1,257 @@
 """Download finite, clear streams. FFmpeg sees local binary media only."""
 import http.client as http
-import ipaddress, json, math, os, re, shutil, socket, subprocess, sys, tempfile, time
-from contextvars import ContextVar
+import errno, hashlib, ipaddress, itertools, json, math, os, re, shutil, socket, subprocess, sys, tempfile, threading, time
+from collections import deque
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from contextvars import ContextVar, copy_context
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 from defusedxml import ElementTree as ET
 
 class Problem(Exception):
-    pass
+    """An expected failure. code and detail hold fixed identifiers and numbers only."""
+    def __init__(self,msg='',code=None,**detail):
+        super().__init__(msg)
+        self.code=code
+        self.detail=detail
 
 class ProtectionMarker(Problem):
     """A conservative byte-pattern guard, not a confirmed DRM diagnosis."""
     pass
 
-def require(ok, msg='Định dạng chưa hỗ trợ'):
-    if not ok:
-        raise Problem(msg)
+class Refused(Problem):
+    """The server answered with a final HTTP error."""
 
-def target(url):
+class Offline(Problem):
+    """Every retry failed. The finished part stays on disk for a later resume."""
+
+class Busy(OSError):
+    """HTTP 429 or 5xx. Wait, then retry with fewer parallel requests."""
+    def __init__(self,seconds=0):
+        super().__init__('busy')
+        self.seconds=seconds
+
+def require(ok, msg='Định dạng chưa hỗ trợ',code=None,**detail):
+    if not ok:
+        raise Problem(msg,code,**detail)
+
+DENIED='Máy chủ từ chối (HTTP {}). Nguồn này cần phiên truy cập của trang nên tiện ích không tải được. Hãy dùng chức năng tải của nhà cung cấp.'
+EXPIRED='Liên kết đã hết hạn (HTTP {}). Phát lại video để lấy nguồn mới rồi thử lại.'
+
+def expired(url):
+    """Whether the address itself states an expiry time that has passed."""
+    u=urlsplit(url)
+    m=re.search(r'[/?&](?:expires?|exp)[=/](\d{10})(?=[/&]|$)',u.path+'?'+u.query,re.I)
+    return bool(m) and int(m[1])<time.time()
+
+def check(url):
     u=urlsplit(url)
     require(len(url)<=16384 and url.isascii() and not re.search(r'[\s\\\x00-\x1f]',url)
             and u.scheme in ('https','http') and u.hostname and not u.username
             and '@' not in u.netloc and '%' not in u.hostname
             and u.port in (None,80,443),'URL không hợp lệ')
-    port=u.port or (443 if u.scheme=='https' else 80)
+    return u,u.port or (443 if u.scheme=='https' else 80)
+
+def target(url):
+    """Resolve a URL to at most three checked addresses, alternating IPv6 and IPv4."""
+    u,port=check(url)
     ips=[ipaddress.ip_address(a[4][0]) for a in socket.getaddrinfo(u.hostname,port,type=socket.SOCK_STREAM)]
     require(ips and all(i.is_global and not i.is_multicast and not i.is_reserved and
             (i.version==4 or (i.ipv4_mapped is None and i.sixtofour is None and i.teredo is None))
             for i in ips),'Chặn địa chỉ nội bộ hoặc đặc biệt')
-    return u,port,str(ips[0])
+    ips=list(dict.fromkeys(ips))
+    first=ips[0].version
+    same=[i for i in ips if i.version==first];other=[i for i in ips if i.version!=first]
+    mixed=[i for pair in itertools.zip_longest(same,other) for i in pair if i]
+    return u,port,[str(i) for i in mixed[:3]]
 
+SEGMENT=64*1024**2   # largest accepted segment
+BUFFER=96*1024**2    # finished segments waiting for an earlier one
+ATTEMPTS=4
+
+class Pool:
+    """Connections and the adaptive request limit of one download."""
+    def __init__(self,ceiling=8):
+        self.lock=threading.Lock()
+        self.stop=threading.Event()
+        self.idle={}     # (scheme, host, port) -> open connections
+        self.working={}  # (scheme, host, port) -> address that last connected
+        self.active=set()
+        self.ceiling=self.limit=ceiling
+        self.streak=0
+        self.cut=-math.inf
+
+    def take(self,key):
+        with self.lock:
+            free=self.idle.get(key)
+            c=free.pop() if free else None
+            if c:
+                self.active.add(c)
+            return c
+
+    def track(self,c):
+        with self.lock:
+            self.active.add(c)
+
+    def give(self,key,c,keep):
+        with self.lock:
+            self.active.discard(c)
+            if keep and not self.stop.is_set():
+                self.idle.setdefault(key,[]).append(c)
+                return
+        c.close()
+
+    def clear(self):
+        with self.lock:
+            free=[c for group in self.idle.values() for c in group]
+            self.idle.clear()
+        for c in free:
+            c.close()
+
+    def abort(self):
+        """Wake blocked readers so that cancelling does not wait for a timeout."""
+        self.stop.set()
+        with self.lock:
+            busy=list(self.active)
+        for c in busy:
+            try:
+                c.sock.shutdown(socket.SHUT_RDWR)
+            except (OSError,AttributeError):
+                pass
+        self.clear()
+
+    def pause(self,seconds):
+        self.stop.wait(seconds)
+
+    def slower(self):
+        with self.lock:
+            self.streak=0
+            # Parallel requests often fail together. Count them as one signal.
+            if time.monotonic()-self.cut>=3:
+                self.cut=time.monotonic()
+                self.limit=max(1,self.limit//2)
+
+    def faster(self):
+        with self.lock:
+            self.streak+=1
+            if self.streak>=40 and self.limit<self.ceiling:
+                self.limit+=1
+                self.streak=0
+
+shared=Pool()
+_pool=ContextVar('pool',default=shared)
 _diagnostics=ContextVar('diagnostics',default=None)
 _stage=ContextVar('stage',default='playlist')
+_steps=ContextVar('steps',default=None)
+
+class Steps:
+    """Report pipeline steps. Callers pass only fixed words, codec names and numbers."""
+    def __init__(self,send):
+        self.send=send;self.name=None
+
+    def begin(self,name,**meta):
+        self.name=name
+        self.send(dict(step=name,status='started',**meta))
+
+    def end(self,**meta):
+        self.send(dict(step=self.name,status='ok',**meta));self.name=None
+
+def begin(name,**meta):
+    if _steps.get():
+        _steps.get().begin(name,**meta)
+
+def end(**meta):
+    if _steps.get():
+        _steps.get().end(**meta)
 
 def diagnostic(stage=None,status=0,code='unknown',**evidence):
     callback=_diagnostics.get()
     if callback:
         callback(dict(stage=stage or _stage.get(),status=status,code=code,**evidence))
 
-def get(url,limit=4*1024**2):
-    for attempt in range(3):
+def connect(url,key,pool):
+    u,port,ips=target(url)
+    ips.sort(key=lambda ip:ip!=pool.working.get(key))
+    cls=http.HTTPSConnection if u.scheme=='https' else http.HTTPConnection
+    for n,ip in enumerate(ips):
+        # Do not wait long on an unreachable address while another one remains.
+        c=cls(u.hostname,port,timeout=18 if n==len(ips)-1 else 6)
+        # Pin the checked address, preserving the original TLS hostname.
+        c._create_connection=lambda *a,ip=ip,limit=c.timeout,**kw:socket.create_connection((ip,port),timeout=limit)
         try:
-            u,port,ip=target(url)
-            cls=http.HTTPSConnection if u.scheme=='https' else http.HTTPConnection
-            c=cls(u.hostname,port,timeout=18)
-            # Pin the checked address, preserving the original TLS hostname.
-            c._create_connection=lambda *a,**kw:socket.create_connection((ip,port),timeout=18)
-            try:
-                c.request('GET',(u.path or '/')+('?' +u.query if u.query else ''))
-                r=c.getresponse()
-                diagnostic(status=r.status,code="ok" if r.status==200 else "unknown")
-                if r.status>=500:
-                    raise OSError()
-                require(r.status==200,f'HTTP {r.status}. Hãy phát lại để cập nhật nguồn.')
-                b=r.read(limit+1)
-                require(0<len(b)<=limit,'Tệp rỗng hoặc quá lớn')
-                if r.getheader('Content-Length') and int(r.getheader('Content-Length'))!=len(b):
-                    raise OSError()
-                return b
-            finally:
-                c.close()
+            c.connect()
+            c.sock.settimeout(18)
+            pool.working[key]=ip
+            pool.track(c)
+            return c
+        except OSError:
+            c.close()
+            if n==len(ips)-1:
+                raise
+
+def fetch(c,url,u,key,limit,pool):
+    """Read one response. Keep the connection only after a complete body."""
+    keep=False
+    try:
+        require(not pool.stop.is_set(),'Đã hủy')
+        c.request('GET',(u.path or '/')+('?' +u.query if u.query else ''))
+        r=c.getresponse()
+        diagnostic(status=r.status,code='ok' if r.status==200 else 'unknown')
+        if r.status==429 or r.status>=500:
+            after=r.getheader('Retry-After') or ''
+            raise Busy(min(30,int(after)) if re.fullmatch(r'[0-9]{1,6}',str(after)) else 0)
+        if r.status in (401,403,410) and expired(url):
+            raise Refused(EXPIRED.format(r.status),'ERR_URL_EXPIRED',status=r.status)
+        if r.status in (401,403):
+            raise Refused(DENIED.format(r.status),'ERR_ACCESS_DENIED',status=r.status)
+        if 300<=r.status<400:
+            raise Refused(f'HTTP {r.status}. Máy chủ chuyển hướng sang địa chỉ khác. Companion không đi theo để bảo vệ máy.','ERR_REDIRECT_BLOCKED',status=r.status)
+        if r.status!=200:
+            raise Refused(f'HTTP {r.status}. Hãy phát lại để cập nhật nguồn.',status=r.status)
+        b=r.read(limit+1)
+        require(0<len(b)<=limit,'Tệp rỗng hoặc quá lớn')
+        if r.getheader('Content-Length') and int(r.getheader('Content-Length'))!=len(b):
+            raise OSError()
+        keep=r.isclosed() and not r.will_close
+        return b
+    finally:
+        pool.give(key,c,keep)
+
+def get(url,limit=4*1024**2):
+    pool=_pool.get()
+    u,port=check(url)
+    key=(u.scheme,u.hostname,port)
+    c=pool.take(key)
+    if c:
+        try:
+            b=fetch(c,url,u,key,limit,pool)
+            pool.faster()
+            return b
+        except Busy as e:
+            pool.slower()
+            pool.pause(e.seconds or 1)
         except (OSError,http.HTTPException):
-            if attempt==2:
+            pass  # The server may have closed an idle connection. Start fresh.
+    for attempt in range(ATTEMPTS):
+        require(not pool.stop.is_set(),'Đã hủy')
+        try:
+            b=fetch(connect(url,key,pool),url,u,key,limit,pool)
+            pool.faster()
+            return b
+        except (OSError,http.HTTPException) as e:
+            require(not pool.stop.is_set(),'Đã hủy')
+            pool.slower()
+            if attempt==ATTEMPTS-1:
                 diagnostic(code='network')
-                raise Problem('Mất kết nối hoặc hết thời gian chờ')
-            time.sleep(attempt+1)
+                raise Offline('Mất kết nối hoặc hết thời gian chờ')
+            pool.pause(getattr(e,'seconds',0) or attempt+1)
 
 def playlist(url):
     text=get(url).decode('utf-8-sig').strip()
     require(text.startswith('#EXTM3U'),'HLS không hợp lệ')
     require(not re.search(r'^#EXT-X-(?:SESSION-)?KEY:(?!METHOD=NONE(?:,|$))',text,re.M|re.I),'HLS mã hóa')
-    require(not re.search(r'^#EXT-X-(?:BYTERANGE|DISCONTINUITY|GAP|PART):?',text,re.M),'HLS chia byte, ngắt quãng hoặc LL-HLS chưa hỗ trợ')
+    tag=re.search(r'^#EXT-X-(BYTERANGE|DISCONTINUITY|GAP|PART|PART-INF|PRELOAD-HINT)(?=:|\s|$)',text,re.M)
+    require(not tag,'HLS chia byte, ngắt quãng hoặc LL-HLS chưa hỗ trợ','ERR_UNSUPPORTED_FORMAT',reason=tag and tag[1].lower())
     return [s.strip() for s in text.splitlines() if s.strip()]
 
 def attr(line,name):
@@ -78,7 +259,8 @@ def attr(line,name):
     return (m[1] or m[2]) if m else None
 
 def media(url,lines):
-    require('#EXT-X-ENDLIST' in lines,'Chỉ tải HLS đã kết thúc')
+    require(not any(l.startswith('#EXT-X-STREAM-INF:') for l in lines),'Playlist con lại là master','ERR_UNSUPPORTED_FORMAT',reason='nested_master')
+    require('#EXT-X-ENDLIST' in lines,'Chỉ tải HLS đã kết thúc','ERR_UNSUPPORTED_FORMAT',reason='live')
     files=[]
     for line in lines:
         if line.startswith('#EXT-X-MAP:'):
@@ -105,33 +287,47 @@ def rank(q):
     return q['height'],q['bandwidth']
 
 def hls(url,q,quality=lambda _:None):
+    begin('classify')
     lines=playlist(url)
     variants=[i for i,l in enumerate(lines) if l.startswith('#EXT-X-STREAM-INF:')]
+    end(kind='master' if variants else 'media')
     if not variants:
-        require(q in ('0','auto'),'Không xác định được chất lượng')
+        begin('parse')
+        require(q in ('0','auto'),'Không xác định được chất lượng','ERR_RENDITION_NOT_FOUND')
         quality(dict(phase='advertised',width=0,height=0,audioMode='unknown'))
-        return [media(url,lines)]
+        files=media(url,lines)
+        end(parts=len(files))
+        return [files]
+    begin('parse');end(variants=len(variants))
+    begin('video')
     if q=='auto':
         idx=max(variants,key=lambda i:rank(hls_quality(lines[i])))
     else:
-        require(q.isdigit() and int(q)<len(variants),'Không xác định được chất lượng')
+        require(q.isdigit() and int(q)<len(variants),'Không xác định được chất lượng','ERR_RENDITION_NOT_FOUND')
         idx=variants[int(q)]
     require(idx+1<len(lines) and not lines[idx+1].startswith('#'),'Playlist thiếu URL video')
     video=urljoin(url,lines[idx+1])
     streams=[media(video,playlist(video))]
+    size=hls_quality(lines[idx])
+    end(width=size['width'],height=size['height'],parts=len(streams[0]))
+    begin('audio')
     group=attr(lines[idx],'AUDIO')
     choices=[l for l in lines if l.startswith('#EXT-X-MEDIA:') and attr(l,'TYPE')=='AUDIO' and group and attr(l,'GROUP-ID')==group]
-    if group:require(choices,'Không tìm thấy nhóm âm thanh được khai báo')
+    if group:require(choices,'Không tìm thấy nhóm âm thanh được khai báo','ERR_RENDITION_NOT_FOUND',track='audio')
     if choices:
         track=max(choices,key=lambda l:(attr(l,'DEFAULT')=='YES',attr(l,'AUTOSELECT')=='YES'))
         if attr(track,'URI'):
             audio=urljoin(url,attr(track,'URI'))
             streams.append(media(audio,playlist(audio)))
-    quality(dict(phase='advertised',audioMode='separate' if len(streams)>1 else 'unknown',**hls_quality(lines[idx])))
+    separate=len(streams)>1
+    end(mode='separate' if separate else 'unknown',parts=len(streams[1]) if separate else 0)
+    quality(dict(phase='advertised',audioMode='separate' if separate else 'unknown',**size))
     return streams
 
 def dash(url,q,quality=lambda _:None):
+    begin('classify')
     root=ET.fromstring(get(url))
+    end(kind='dash');begin('parse')
     for e in root.iter():
         e.tag=e.tag.split('}')[-1]
         require(e.tag!='ContentProtection','DASH được bảo vệ')
@@ -155,9 +351,10 @@ def dash(url,q,quality=lambda _:None):
                 videos.append((a,r))
     if q=='auto' and videos:
         videos=[max(videos,key=lambda pair:rank(dimensions(*pair)))]
-    require(len(videos)==1,'Không xác định được chất lượng')
+    end(variants=len(videos));begin('video')
+    require(len(videos)==1,'Không xác định được chất lượng','ERR_RENDITION_NOT_FOUND')
     valid_audio=[(a,r) for a,r in audios if supported(a,r)]
-    require(not audios or valid_audio,'Không hỗ trợ track âm thanh DASH')
+    require(not audios or valid_audio,'Không hỗ trợ track âm thanh DASH','ERR_UNSUPPORTED_FORMAT',track='audio')
     quality(dict(phase='advertised',audioMode='separate' if valid_audio else 'unknown',**dimensions(*videos[0])))
     streams=[]
     for a,r in videos+valid_audio[:1]:
@@ -201,101 +398,496 @@ def dash(url,q,quality=lambda _:None):
                 num+=1
         require(len(files)>1)
         streams.append(files)
+        if len(streams)==1:
+            size=dimensions(a,r)
+            end(width=size['width'],height=size['height'],parts=len(files));begin('audio')
+    separate=len(streams)>1
+    end(mode='separate' if separate else 'unknown',parts=len(streams[1]) if separate else 0)
     return streams
+
+PARENTS={b'moov',b'trak',b'mdia',b'minf',b'stbl',b'moof',b'traf'}
+LOCKED={b'encv',b'enca',b'enct',b'encs',b'encm'}
+
+def boxes(data,pos,end):
+    while end-pos>=8:
+        size=int.from_bytes(data[pos:pos+4],'big');head=8
+        if size==1:
+            size=int.from_bytes(data[pos+8:pos+16],'big');head=16
+        elif size==0:
+            size=end-pos
+        require(head<=size<=end-pos,'Đoạn MP4 bị hỏng')
+        yield data[pos+4:pos+8],pos+head,pos+size
+        pos+=size
+
+def locked(data,pos,end,depth=0):
+    require(depth<=8,'Đoạn MP4 bị hỏng')
+    for kind,a,b in boxes(data,pos,end):
+        found=[]
+        if kind==b'pssh':
+            found=['pssh']
+        elif kind==b'stsd':
+            # Skip version, flags and entry count. Sample entries are short, so
+            # searching one for its protection box is safe.
+            for k,x,y in boxes(data,a+8,b):
+                if k in LOCKED or b'sinf' in data[x:y]:
+                    found=[k.decode('ascii') if k in LOCKED else 'sinf']
+                    break
+        elif kind in PARENTS:
+            found=locked(data,a,b,depth+1)
+        if found:
+            return found
+    return []
+
+TOP={b'ftyp',b'styp',b'moov',b'moof',b'mdat',b'sidx',b'ssix',b'emsg',b'prft',b'pssh',b'free',b'skip',b'wide',b'uuid',b'meta'}
+
+def protected(data):
+    """Return DRM signs found in the MP4 structure, never in compressed samples."""
+    if data[:1]==b'G' and data[188:189] in (b'',b'G') and len(data)>=188:
+        return []  # MPEG-TS. HLS encryption is rejected through EXT-X-KEY.
+    if data[:3]==b'ID3' or (data[:1]==b'\xff' and data[1:2] and data[1]&0xf0==0xf0):
+        return []  # AAC, optionally preceded by ID3.
+    if data[4:8] in TOP:
+        return locked(data,0,len(data))
+    # Unknown container: keep the conservative search.
+    return [k.decode('ascii') for k in (b'pssh',b'encv',b'enca') if k in data[:1048576]]
 
 def tool(name):
     exe=Path(getattr(sys,'_MEIPASS',Path(__file__).parent))/(name+'.exe')
     path=str(exe) if exe.exists() else (shutil.which(name) if os.name!='nt' else None)
-    require(path,'Thiếu '+name)
+    require(path,'Thiếu '+name,'ERR_FFMPEG_FAILED',reason='tool_missing')
     return path
 
-def run(args,cancel):
-    with subprocess.Popen(args,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
-                          creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0)) as p:
+# FFmpeg messages can quote paths, so only these fixed reasons leave this module.
+REASONS=(('No space left','no_space'),('Permission denied','permission'),
+         ('matches no streams','no_stream'),('Invalid data found','invalid_data'),
+         ('moov atom not found','invalid_data'),('codec not currently supported','unsupported_codec'),
+         ('incorrect codec parameters','unsupported_codec'))
+
+def run(args,cancel,code='ERR_FFMPEG_FAILED'):
+    try:
+        p=subprocess.Popen(args,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,
+                           creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+    except OSError:
+        raise Problem('Không chạy được FFmpeg hoặc FFprobe.','ERR_FFMPEG_FAILED',reason='tool_missing')
+    with p:
         while True:
             try:
-                out=p.communicate(timeout=.25)[0]
+                out,err=p.communicate(timeout=.25)
                 break
             except subprocess.TimeoutExpired:
                 if cancel():
                     p.kill();p.wait()
                     raise Problem('Đã hủy')
-        require(p.returncode==0,'Không thể ghép hoặc đọc MP4. Kiểm tra codec và dung lượng.')
-        return out
+    if p.returncode:
+        text=err.decode('utf8','replace')
+        reason=next((name for part,name in REASONS if part in text),'other')
+        # Windows reports a negative FFmpeg code as an unsigned number.
+        status=p.returncode-2**32 if p.returncode>=2**31 else p.returncode
+        raise Problem('FFmpeg không đọc hoặc ghép được dữ liệu.',
+                      'ERR_DISK_FULL' if reason=='no_space' else code,exit=status,reason=reason)
+    return out
 
-def save(job,dest,report,cancel,observe=None,quality=lambda _:None):
-    token=_diagnostics.set(observe)
-    st=_stage.set('playlist')
+def hold(f):
+    """Lock an open file for this process. Raises OSError when it is taken."""
+    if os.name=='nt':
+        import msvcrt
+        msvcrt.locking(f.fileno(),msvcrt.LK_NBLCK,1)
+    else:
+        import fcntl
+        fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB)
+
+class Part:
+    """Unfinished tracks next to the target file, kept for a later resume.
+
+    The folder name is a digest of the segment list, so data is reused only for
+    exactly the same source and quality. No address is written to disk.
+    """
+    PATTERN=re.compile(r'\.vsd-[0-9a-f]{24}\.part')
+    FILES={'lock','state.json','state.tmp','0.bin','1.bin','result.mp4'}
+    KEEP=24*3600
+
+    def __init__(self,parent,streams):
+        digest=hashlib.sha256(json.dumps(streams).encode()).hexdigest()[:24]
+        self.folder=parent/f'.vsd-{digest}.part'
+        self.prune(parent)
+        self.folder.mkdir(exist_ok=True)
+        self.lock=(self.folder/'lock').open('ab')
+        try:
+            hold(self.lock)
+        except OSError:
+            self.lock.close()
+            raise Problem('Nguồn này đang được tải','ERR_BUSY')
+        (self.folder/'result.mp4').unlink(missing_ok=True)
+        try:
+            saved=json.loads((self.folder/'state.json').read_text('utf8'))
+            require(len(saved)==len(streams))
+            self.tracks=[[int(n),int(size)] for n,size in saved]
+            for i,(n,size) in enumerate(self.tracks):
+                require(0<=n<=len(streams[i]) and 0<=size<=self.path(i).stat().st_size)
+        except (OSError,ValueError,TypeError,Problem):
+            self.tracks=[[0,0] for _ in streams]
+        self.files=[]
+        for i,(_,size) in enumerate(self.tracks):
+            f=self.path(i).open('ab')
+            f.truncate(size)
+            self.files.append(f)
+        self.saved=time.monotonic()
+
+    def path(self,i):
+        return self.folder/f'{i}.bin'
+
+    def append(self,i,b):
+        self.files[i].write(b)
+        self.tracks[i][0]+=1
+        self.tracks[i][1]+=len(b)
+        if time.monotonic()-self.saved>=5:
+            self.checkpoint()
+
+    def checkpoint(self):
+        for f in self.files:
+            f.flush()
+            os.fsync(f.fileno())
+        temp=self.folder/'state.tmp'
+        temp.write_text(json.dumps(self.tracks),'utf8')
+        os.replace(temp,self.folder/'state.json')
+        self.saved=time.monotonic()
+
+    def finish(self):
+        for f in self.files:
+            f.close()
+
+    def keep(self):
+        try:
+            self.checkpoint()
+        finally:
+            self.finish()
+            self.lock.close()
+
+    def discard(self):
+        self.finish()
+        self.lock.close()
+        shutil.rmtree(self.folder,ignore_errors=True)
+
+    @classmethod
+    def prune(cls,parent):
+        """Remove our own leftovers after a day, and nothing else."""
+        for folder in parent.glob('.vsd-*.part'):
+            try:
+                if (not cls.PATTERN.fullmatch(folder.name) or folder.is_symlink() or not folder.is_dir()
+                        or {f.name for f in folder.iterdir()}-cls.FILES):
+                    continue
+                newest=max((f.stat().st_mtime for f in folder.iterdir()),default=folder.stat().st_mtime)
+                if time.time()-newest<cls.KEEP:
+                    continue
+                with (folder/'lock').open('ab') as f:
+                    hold(f)
+                shutil.rmtree(folder,ignore_errors=True)
+            except OSError:
+                continue
+
+class Meter:
+    """Download rate over the last few seconds."""
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.points=deque([(time.monotonic(),0)]);self.total=0
+
+    def add(self,n):
+        self.total+=n
+        self.points.append((time.monotonic(),self.total))
+
+    def rate(self):
+        now=time.monotonic()
+        while len(self.points)>2 and now-self.points[1][0]>6:
+            self.points.popleft()
+        start,size=self.points[0]
+        return (self.total-size)/max(.25,now-start)
+
+def transfer(streams,begin,pool,cancel,paused,arrived,write,tick):
+    """Fetch segments in parallel. Each track is written strictly in order."""
+    ahead=list(begin);head=list(begin);ready={};jobs={};held=biggest=0
+    workers=ThreadPoolExecutor(pool.ceiling,thread_name_prefix='segment')
     try:
-        return _save(job,dest,report,cancel,quality)
+        while any(head[i]<len(s) for i,s in enumerate(streams)):
+            require(not cancel(),'Đã hủy')
+            # Fewer requests at once when segments are large, to bound memory.
+            slots=min(pool.limit,max(1,2*BUFFER//max(1,biggest)))
+            while len(jobs)<slots and held<BUFFER and not paused():
+                waiting=[i for i,s in enumerate(streams) if ahead[i]<len(s)]
+                if not waiting:
+                    break
+                i=min(waiting,key=lambda i:ahead[i]/len(streams[i]))
+                job=workers.submit(copy_context().run,get,streams[i][ahead[i]],SEGMENT)
+                jobs[job]=(i,ahead[i]);ahead[i]+=1
+            if jobs:
+                finished=wait(jobs,timeout=.25,return_when=FIRST_COMPLETED)[0]
+            else:
+                finished=();time.sleep(.1)
+            error=None
+            for job in finished:
+                at=jobs.pop(job)
+                if job.exception():
+                    if not error:
+                        error=job.exception()
+                        error.at=at
+                    continue
+                b=ready[at]=job.result()
+                held+=len(b);biggest=max(biggest,len(b));arrived(len(b))
+            for i in range(len(streams)):
+                while (i,head[i]) in ready:
+                    b=ready.pop((i,head[i]));held-=len(b)
+                    write(i,head[i],b);head[i]+=1
+            if error:
+                raise error
+            tick()
+    finally:
+        pool.abort()
+        workers.shutdown(wait=False,cancel_futures=True)
+
+def failure(exc):
+    """Describe a failure with fixed words and numbers. Never an address or exception text."""
+    stage=_stage.get();detail=dict(getattr(exc,'detail',{}))
+    at=getattr(exc,'at',None)
+    if at:
+        detail.update(track='audio' if at[0] else 'video',part=at[1]+1)
+    track=detail.get('track','video')
+    lost='ERR_AUDIO_DOWNLOAD' if track=='audio' else 'ERR_VIDEO_DOWNLOAD'
+    code=getattr(exc,'code',None)
+    if str(exc)=='Đã hủy':
+        code='ERR_CANCELLED'
+    elif isinstance(exc,ProtectionMarker):
+        code='ERR_DRM_PROTECTED'
+    elif code:
+        pass
+    elif any(k in str(exc) for k in ('mã hóa','bảo vệ')):
+        code='ERR_DRM_PROTECTED'
+    elif isinstance(exc,OSError) and exc.errno==errno.ENOSPC:
+        code='ERR_DISK_FULL'
+    elif isinstance(exc,(Refused,Offline)):
+        code='ERR_MANIFEST_FETCH' if stage=='playlist' else lost
+        if isinstance(exc,Offline):
+            detail['reason']='network'
+    elif isinstance(exc,OSError):
+        code='ERR_FILE_WRITE'
+    else:
+        code={'playlist':'ERR_MANIFEST_PARSE','segment':lost,'inputs':lost,'merge':'ERR_MUX_FAILED'}.get(stage,'ERR_OUTPUT_INVALID')
+    return dict(code=code,stage=stage,**detail)
+
+def save(job,dest,report,cancel,observe=None,quality=lambda _:None,paused=lambda:False,rename=None,steps=None):
+    """Download, merge and verify. Returns the path of the finished file."""
+    pool=Pool(int(job.get('threads','8')))
+    tokens=[(_diagnostics,_diagnostics.set(observe)),(_stage,_stage.set('playlist')),(_pool,_pool.set(pool)),
+            (_steps,_steps.set(Steps(steps) if steps else None))]
+    try:
+        return _save(job,dest,report,cancel,quality,paused,rename,pool)
     except Exception as exc:
         # Map known internal errors to fixed codes. Never send exception strings.
         msg=str(exc)
-        if re.match(r'^HTTP \d{3}',msg):
-            pass # exact HTTP status was already emitted
+        exc.failure=failure(exc)
+        code=exc.failure['code']
+        if _steps.get():
+            steps(dict(step=_steps.get().name or 'output',status='cancelled' if msg=='Đã hủy' else 'failed',code=code))
+        if isinstance(exc,(Refused,Offline)):
+            pass # the exact status or network failure was already emitted
         elif msg=='Đã hủy':
             diagnostic(code='cancelled')
         elif isinstance(exc,ProtectionMarker):
             pass # already reported as a suspected marker with bounded evidence
         elif any(k in msg for k in ('mã hóa','bảo vệ')):
             diagnostic('format',code='protected')
-        elif 'dung lượng' in msg:
+        elif code=='ERR_DISK_FULL':
             diagnostic(code='storage')
-        elif _stage.get()=='merge':
+        elif _stage.get() in ('inputs','merge','verify'):
             diagnostic(code='merge')
-        elif isinstance(exc,(ValueError,IndexError,KeyError,ET.ParseError)) or (_stage.get()=='playlist' and isinstance(exc,Problem) and 'kết nối' not in msg):
+        elif isinstance(exc,(ValueError,IndexError,KeyError,ET.ParseError)) or (_stage.get()=='playlist' and isinstance(exc,Problem)):
             diagnostic('format',code='format')
         else:
             diagnostic(code='unknown')
         raise
     finally:
-        _stage.reset(st)
-        _diagnostics.reset(token)
+        pool.abort()
+        for var,token in tokens:
+            var.reset(token)
 
-def _save(job,dest,report,cancel,quality):
-    ff,probe=tool('ffmpeg'),tool('ffprobe')
+def _save(job,dest,report,cancel,quality,paused,rename,pool):
+    tool('ffmpeg'),tool('ffprobe')
     require(not dest.exists() and dest.suffix.lower()=='.mp4','Chọn tên MP4 mới')
     streams={'hls':hls,'dash':dash}[job['type']](job['url'],job['quality'],quality)
     diagnostic('format',code='ok')
     _stage.set('segment')
-    total=sum(map(len,streams));done=size=0
-    begin=time.monotonic()
-    with tempfile.TemporaryDirectory(dir=dest.parent) as folder:
-        temp=Path(folder)
-        args=[ff,'-v','error','-nostdin','-n']
-        for i,stream in enumerate(streams):
-            path=temp/f'{i}.bin'
-            with path.open('wb') as f:
-                for url in stream:
-                    require(not cancel(),'Đã hủy')
-                    b=get(url,64*1024**2)
-                    markers=[k.decode('ascii') for k in (b'pssh',b'encv',b'enca') if k in b[:1048576]]
-                    if markers:
-                        diagnostic(code='protection_marker',markers=markers,part=done+1,totalParts=total,stream=i+1)
-                        raise ProtectionMarker(f'Nghi ngờ dấu hiệu bảo vệ ở phần {done+1}/{total} (chưa xác nhận DRM). Xuất báo cáo TXT để kiểm tra.')
-                    size+=len(b)
-                    require(shutil.disk_usage(temp).free>size+len(b)+32*1024**2,'Thiếu dung lượng')
-                    f.write(b);done+=1
-                    elapsed=time.monotonic()-begin
-                    report(int(95*done/total),f'{done}/{total} • {size/1048576:.1f} MB • {size/1048576/max(.01,elapsed):.1f} MB/s • còn ~{elapsed*(total-done)/done:.0f}s')
-            args+=['-protocol_whitelist','file','-format_whitelist','mov,mpegts,aac,matroska,webm','-i',str(path)]
-        _stage.set('merge')
-        diagnostic(code='started')
-        report(96,'Đang ghép MP4')
-        out=temp/'result.mp4'
-        run(args+['-map','0:v:0','-map','1:a:0' if len(streams)>1 else '0:a:0?','-c','copy','-movflags','+faststart',str(out)],cancel)
-        info=json.loads(run([probe,'-v','error','-show_entries','stream=codec_type,codec_name,width,height:format=duration','-of','json',str(out)],cancel))
-        kinds={s['codec_type'] for s in info['streams'] if s.get('codec_name')}
-        require('video' in kinds and (len(streams)==1 or 'audio' in kinds) and float(info['format']['duration'])>0,'MP4 không hợp lệ')
-        require(not cancel(),'Đã hủy')
-        if os.name=='nt':
-            out.rename(dest)
+    begin('download',parts=sum(map(len,streams)))
+    part=Part(dest.parent,streams)
+    try:
+        download(streams,part,report,cancel,paused,pool)
+        part.finish()
+        end(bytes=sum(size for _,size in part.tracks))
+        dest=merge(streams,part,dest,report,cancel,quality,rename)
+    except (Refused,Offline):
+        part.keep()
+        raise
+    except BaseException:
+        part.discard()
+        raise
+    part.discard()
+    report(100,'Hoàn tất')
+    return dest
+
+def is_media(b):
+    """A playlist or an error page is not a media segment."""
+    return not b.startswith((b'#EXTM3U',b'<'))
+
+def download(streams,part,report,cancel,paused,pool):
+    total=sum(map(len,streams));resumed=sum(n for n,_ in part.tracks)
+    meter=Meter();shown=-math.inf;resting=False
+
+    def write(i,n,b):
+        track='audio' if i else 'video'
+        require(is_media(b),'Đoạn tải về không phải media',reason='not_media',track=track,part=n+1)
+        markers=protected(b)
+        if markers:
+            index=sum(map(len,streams[:i]))+n+1
+            diagnostic(code='protection_marker',markers=markers,part=index,totalParts=total,stream=i+1)
+            raise ProtectionMarker(f'Nghi ngờ dấu hiệu bảo vệ ở phần {index}/{total} (chưa xác nhận DRM). Xuất báo cáo TXT để kiểm tra.',track=track,part=n+1)
+        size=sum(s for _,s in part.tracks)+len(b)
+        require(shutil.disk_usage(part.folder).free>size+len(b)+32*1024**2,'Thiếu dung lượng','ERR_DISK_FULL')
+        part.append(i,b)
+
+    def tick():
+        nonlocal shown,resting
+        now=time.monotonic();done=sum(n for n,_ in part.tracks);size=sum(s for _,s in part.tracks)
+        if paused()!=resting:
+            resting=paused();meter.reset()
+        elif done<total and now-shown<.5:
+            return
+        shown=now;speed=0 if resting else meter.rate()
+        left=sum((len(s)-n)*(b/n if n else size/max(1,done)) for s,(n,b) in zip(streams,part.tracks))
+        eta=math.ceil(left/speed) if speed>1024 and done else None
+        text=[f'{done}/{total}',f'{size/1048576:.1f} MB']
+        if resting:
+            text.append('Đã tạm dừng')
         else:
-            os.link(out,dest)
-        video=next(s for s in info['streams'] if s.get('codec_type')=='video')
-        quality(dict(phase='verified',width=number(video.get('width')),height=number(video.get('height')),audio='audio' in kinds,audioMode='separate' if len(streams)>1 else 'single'))
-        diagnostic('verify',code='ok')
-        report(100,'Hoàn tất')
+            text+=[f'{speed/1048576:.1f} MB/s',f'{pool.limit} luồng']
+            if eta is not None:
+                text.append(f'còn ~{eta//60:02d}:{eta%60:02d}')
+        report(int(95*done/total),' • '.join(text),dict(speed=int(speed),eta=eta,done=done,total=total,threads=pool.limit,paused=resting,resumed=resumed,
+             tracks=[[n,len(s)] for s,(n,_) in zip(streams,part.tracks)]))
+
+    transfer(streams,[n for n,_ in part.tracks],pool,cancel,paused,meter.add,write,tick)
+
+LOCAL=['-protocol_whitelist','file','-format_whitelist','mov,mpegts,aac,mp3,ac3,eac3,matroska,webm']
+FIELDS='stream=codec_type,codec_name,width,height,start_time,duration:format=duration'
+# Codecs that FFmpeg can copy into MP4 without transcoding.
+MP4={'video':{'h264','hevc','av1','vp9','mpeg4','mpeg2video','mpeg1video'},
+     'audio':{'aac','mp3','mp2','ac3','eac3','opus','flac','alac','dts','vorbis'}}
+
+def probe(path,cancel):
+    """First stream of each kind, and the duration in seconds."""
+    info=json.loads(run([tool('ffprobe'),'-v','error',*LOCAL,'-show_entries',FIELDS,'-of','json',str(path)],cancel))
+    kinds={s['codec_type']:s for s in reversed(info.get('streams',[])) if s.get('codec_name') and s.get('codec_type')}
+    try:
+        seconds=float(info['format']['duration'])
+    except (KeyError,ValueError):
+        seconds=0
+    return kinds,seconds
+
+def inspect(streams,part,cancel):
+    """Check downloaded tracks before merging. Returns the stream to use for each kind."""
+    chosen={}
+    for i in range(len(streams)):
+        track='audio' if i else 'video'
+        lost='ERR_AUDIO_DOWNLOAD' if i else 'ERR_VIDEO_DOWNLOAD'
+        path=part.path(i)
+        require(path.is_file() and path.stat().st_size,'Thiếu tệp '+('âm thanh' if i else 'video')+' đã tải',lost,reason='file_missing',track=track)
+        try:
+            kinds,_=probe(path,cancel)
+        except Problem as e:
+            if e.detail.get('reason')=='tool_missing' or str(e)=='Đã hủy':
+                raise
+            raise Problem('Dữ liệu đã tải không đọc được',lost,track=track,**e.detail)
+        if len(streams)>1:
+            require(track in kinds,'Track đã tải không đúng loại',lost,reason='no_'+track,track=track)
+            chosen[track]=kinds[track]
+        else:
+            require('video' in kinds or 'audio' in kinds,'Dữ liệu đã tải không có hình hoặc tiếng',lost,reason='no_video',track=track)
+            chosen={k:v for k,v in kinds.items() if k in MP4}
+    for kind,s in chosen.items():
+        require(s['codec_name'] in MP4[kind],'Codec '+s['codec_name']+' không ghép được vào MP4 nếu không mã hóa lại','ERR_CONTAINER_UNSUPPORTED',track=kind,codec=s['codec_name'])
+    return chosen
+
+def names(kinds):
+    return {k+'Codec':kinds[k]['codec_name'] for k in MP4 if k in kinds}
+
+def vacant(path):
+    """The same path, or a numbered one when it is taken."""
+    for i in range(10000):
+        p=path.with_name(path.stem+(f' ({i})' if i else '')+path.suffix)
+        if not p.exists() and not p.is_symlink():
+            return p
+    raise Problem('Quá nhiều tệp trùng tên','ERR_FILE_WRITE')
+
+def merge(streams,part,dest,report,cancel,quality,rename):
+    separate=len(streams)>1
+    _stage.set('inputs');begin('inputs')
+    report(95,'Đang kiểm tra dữ liệu')
+    source=inspect(streams,part,cancel)
+    end(**names(source))
+    _stage.set('merge');begin('mux')
+    diagnostic(code='started')
+    report(96,'Đang ghép MP4')
+    args=[tool('ffmpeg'),'-v','error','-nostdin','-n']
+    for i in range(len(streams)):
+        args+=[*LOCAL,'-i',str(part.path(i))]
+    if 'video' in source:
+        args+=['-map','0:v:0']
+    if 'audio' in source:
+        args+=['-map','1:a:0' if separate else '0:a:0']
+    out=part.folder/'result.mp4'
+    run(args+['-c','copy','-movflags','+faststart',str(out)],cancel,'ERR_MUX_FAILED')
+    end(exit=0)
+    _stage.set('verify');begin('output')
+    report(98,'Đang kiểm tra MP4')
+    require(out.is_file() and out.stat().st_size,'Không tìm thấy tệp sau khi ghép','ERR_OUTPUT_NOT_FOUND')
+    try:
+        kinds,seconds=probe(out,cancel)
+    except Problem as e:
+        if str(e)=='Đã hủy' or e.detail.get('reason')=='tool_missing':
+            raise
+        raise Problem('MP4 không hợp lệ','ERR_OUTPUT_INVALID',**e.detail)
+    require('audio' not in source or 'audio' in kinds,'Tệp sau khi ghép không có tiếng','ERR_OUTPUT_AUDIO_MISSING')
+    require('video' not in source or 'video' in kinds,'Tệp sau khi ghép không có hình','ERR_OUTPUT_INVALID',reason='no_video')
+    require(names(kinds)==names(source),'Codec thay đổi sau khi ghép','ERR_OUTPUT_INVALID',reason='codec_changed')
+    require(seconds>0,'MP4 không hợp lệ','ERR_OUTPUT_INVALID',reason='no_duration')
+    require(not cancel(),'Đã hủy')
+    video=kinds.get('video',{});width,height=number(video.get('width')),number(video.get('height'))
+    require('video' not in kinds or (width and height),'MP4 không hợp lệ','ERR_OUTPUT_INVALID',reason='no_size')
+    result=dict(phase='verified',width=width,height=height,audio='audio' in kinds,
+                audioMode='only' if 'video' not in kinds else 'separate' if separate else 'single')
+    gap=drift(video,kinds['audio']) if separate else 0
+    if gap:
+        result['drift']=gap
+    if rename:
+        dest=rename(height)
+    if 'video' not in kinds:
+        dest=vacant(dest.with_suffix('.m4a'))
+    if os.name=='nt':
+        out.rename(dest)
+    else:
+        os.link(out,dest)
+    require(dest.is_file() and dest.stat().st_size,'Không tìm thấy tệp đã lưu','ERR_OUTPUT_NOT_FOUND')
+    quality(result)
+    diagnostic('verify',code='ok')
+    end(container='mp4' if 'video' in kinds else 'm4a',width=width,height=height,seconds=round(seconds),streams=len(kinds),**names(kinds))
+    return dest
+
+def drift(video,audio):
+    """Seconds by which separate tracks disagree, or 0 when they fit."""
+    try:
+        a,b=[(float(s.get('start_time',0)),float(s['duration'])) for s in (video,audio)]
+    except (KeyError,ValueError):
+        return 0
+    start=abs(a[0]-b[0]);end=abs(sum(a)-sum(b))
+    return round(max(start,end),1) if start>.5 or end>3 else 0
 
 def convert_recording(source,dest,report,cancel):
     """Transcode a local WebM chosen in the desktop UI only."""

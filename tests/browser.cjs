@@ -253,15 +253,19 @@ const { chromium } = require("playwright"),
       );
     }
     const card = (text) => ui.locator("article").filter({ hasText: text });
+    // waitForFunction does not wait for an async predicate, so poll here.
     const status = async (name, state) => {
-      const id = rows.find((x) => x.url.includes(name)).id;
-      await ui.waitForFunction(
-        async ({ id, state }) =>
-          (await chrome.storage.session.get("job:" + id))["job:" + id]
-            ?.state === state,
-        { id, state },
-        { timeout: 10000 },
-      );
+      const { id } = rows.find((x) => x.url.includes(name));
+      let job;
+      for (const end = Date.now() + 10000; Date.now() < end; ) {
+        job = await ui.evaluate(
+          async (k) => (await chrome.storage.session.get(k))[k],
+          "job:" + id,
+        );
+        if (job?.state === state) return;
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      assert.fail(name + ": " + job?.state + " " + job?.error);
     };
     await card("slow.mp4").getByText("Tải MP4").click();
     await status("slow.mp4", "downloading");

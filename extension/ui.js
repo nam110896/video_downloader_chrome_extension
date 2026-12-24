@@ -58,6 +58,16 @@ function btn(parent, label, fn, primary = false) {
 function mb(n) {
   return (n / 1048576).toFixed(2) + " MB";
 }
+function clock(seconds) {
+  const p = (n) => String(n).padStart(2, "0");
+  const h = Math.floor(seconds / 3600);
+  return (
+    (h ? h + ":" : "") +
+    p(Math.floor(seconds / 60) % 60) +
+    ":" +
+    p(seconds % 60)
+  );
+}
 function renderStatus(a, x) {
   const j = jobs[x.id];
   const box = a.querySelector(".status");
@@ -65,6 +75,24 @@ function renderStatus(a, x) {
   if (!j) return;
   add(box, "span", labels[j.state] + (j.size ? " · " + mb(j.size) : ""));
   if (j.error) add(box, "p", describe(j.error)).className = "error";
+  const f = j.failure;
+  if (f)
+    add(
+      box,
+      "small",
+      [
+        PLACES[f.stage] && "Giai đoạn: " + PLACES[f.stage],
+        { video: "track hình", audio: "track tiếng" }[f.track],
+        f.part && "đoạn " + f.part,
+        f.status && "HTTP " + f.status,
+        f.chrome && "Chrome: " + f.chrome,
+        f.exit && "FFmpeg mã " + f.exit,
+        f.codec,
+        REASONS[f.reason],
+      ]
+        .filter(Boolean)
+        .join(" · "),
+    );
   if (j.mediaQuality) {
     const q = j.mediaQuality;
     if (q.phase === "verified")
@@ -72,35 +100,74 @@ function renderStatus(a, x) {
         box,
         "small",
         q.audio === true
-          ? q.audioMode === "separate"
-            ? "Đã ghép hình + tiếng vào MP4"
-            : "MP4 có track hình và tiếng"
+          ? {
+              separate: "Đã ghép hình + tiếng vào MP4",
+              only: "Nguồn chỉ có tiếng · Đã lưu tệp M4A",
+            }[q.audioMode] || "MP4 có track hình và tiếng"
           : q.audio === false
             ? "MP4 chỉ có hình, không tìm thấy track tiếng"
             : "",
       );
     else if (q.audioMode === "separate")
       add(box, "small", "Nguồn có video và audio riêng · Tự ghép MP4");
+    if (q.audioMode !== "only")
+      add(
+        box,
+        "small",
+        q.height
+          ? (q.phase === "verified"
+              ? "Tệp đã kiểm tra: "
+              : "Chất lượng nguồn: ") +
+              q.height +
+              "p" +
+              (q.width ? " · " + q.width + " × " + q.height : "")
+          : "Độ phân giải nguồn chưa rõ",
+      );
+  }
+  if (j.mediaQuality?.drift)
     add(
       box,
-      "small",
-      q.height
-        ? (q.phase === "verified"
-            ? "Tệp đã kiểm tra: "
-            : "Chất lượng nguồn: ") +
-            q.height +
-            "p" +
-            (q.width ? " · " + q.width + " × " + q.height : "")
-        : "Độ phân giải nguồn chưa rõ",
-    );
-  }
+      "p",
+      "Hình và tiếng lệch khoảng " +
+        j.mediaQuality.drift +
+        " giây. Hãy xem thử tệp trước khi lưu trữ.",
+    ).className = "error";
   if (!active(j.state)) return;
-  if (j.native) add(box, "small", "Tự lưu Downloads · Hủy tại Companion.");
+  if (j.native)
+    add(box, "small", "Tự lưu Downloads · Tạm dừng hoặc hủy tại Companion.");
   const bar = add(box, "progress");
   bar.setAttribute("aria-label", "Tiến trình tải");
   if (j.progress != null) {
     bar.max = 100;
     bar.value = j.progress;
+  }
+  if (j.stats) {
+    const s = j.stats;
+    add(
+      box,
+      "small",
+      [
+        (j.progress || 0) + "%",
+        s.total && s.done + "/" + s.total + " đoạn",
+        s.paused ? "Đã tạm dừng" : s.speed > 0 && mb(s.speed) + "/s",
+        !s.paused && s.eta != null && "còn " + clock(s.eta),
+        !s.paused && s.threads && s.threads + " luồng",
+      ]
+        .filter(Boolean)
+        .join(" · "),
+    );
+    if (j.tracks?.audio)
+      add(
+        box,
+        "small",
+        [
+          ["Hình", j.tracks.video],
+          ["Tiếng", j.tracks.audio],
+        ]
+          .map(([name, t]) => name + " " + t.done + "/" + t.total)
+          .join(" · "),
+      );
+    if (s.resumed) add(box, "small", "Tải tiếp từ đoạn " + (s.resumed + 1));
   }
   if (j.downloadId) {
     const detail = add(box, "small");
@@ -435,10 +502,16 @@ async function init() {
     );
   }
   for (const [id, value] of Object.entries(
-    await L.get({ enabled: true, ttl: 60, limit: 200 }),
+    await L.get({
+      enabled: true,
+      ttl: 60,
+      limit: 200,
+      threads: 8,
+      nameQuality: false,
+    }),
   )) {
     const el = $(id),
-      field = id === "enabled" ? "checked" : "value";
+      field = el.type === "checkbox" ? "checked" : "value";
     el[field] = value;
     el.onchange = async () => {
       try {
@@ -446,7 +519,9 @@ async function init() {
           el[field] = (await L.get(id))[id] ?? value;
           return;
         }
-        await L.set({ [id]: id === "enabled" ? el.checked : Number(el.value) });
+        await L.set({
+          [id]: field === "checked" ? el.checked : Number(el.value),
+        });
         if (id === "enabled" && !el.checked) await request("disable");
         await reload();
       } catch {

@@ -1,4 +1,4 @@
-importScripts("shared.js", "analysis.js");
+importScripts("shared.js", "analysis.js", "tasks.js");
 const S = chrome.storage.session,
   L = chrome.storage.local;
 const mimeMap = {
@@ -13,10 +13,19 @@ const mimeMap = {
   "application/x-subrip": "srt",
 };
 function publicIP(ip = "") {
-  if (ip.includes(":"))
+  if (ip.includes(":")) {
+    // 2000::/3 except 2001::/23, 2001:db8::/32, 2002::/16 and 3fff::/20.
+    const [a, b] = ip.split(":").map((x) => parseInt(x || "0", 16));
     return (
-      /^[23][\da-f]{3}:/i.test(ip) && !/^2002:|^2001:(?:0*:|0*db8:)/i.test(ip)
+      a >= 0x2000 &&
+      a < 0x4000 &&
+      !(
+        (a === 0x2001 && (b < 0x200 || b === 0xdb8)) ||
+        a === 0x2002 ||
+        (a === 0x3fff && b < 0x1000)
+      )
     );
+  }
   const [a, b] = ip.split(".").map(Number);
   return (
     a > 0 &&
@@ -30,6 +39,11 @@ function publicIP(ip = "") {
       (a === 198 && [18, 19].includes(b))
     )
   );
+}
+// A cached response has no IP. It must not lock a source already verified.
+function merge(prev, x) {
+  if (!prev) return x;
+  return { ...prev, ...x, unverified: !!(prev.unverified && x.unverified) };
 }
 async function fingerprint(url) {
   const hash = await crypto.subtle.digest(
@@ -84,8 +98,7 @@ function flush(id) {
     for (const [k, x] of batch.items) {
       const prev = map.get(k);
       map.set(k, {
-        ...prev,
-        ...x,
+        ...merge(prev, x),
         id: prev?.id || crypto.randomUUID(),
         iframe: frames[x.frame],
       });
@@ -214,7 +227,7 @@ function detect(d) {
   };
   const b = batchFor(id);
   if (b.items.size >= 200 && !b.items.has(identity(item))) return "full";
-  b.items.set(identity(item), item);
+  b.items.set(identity(item), merge(b.items.get(identity(item)), item));
   return type;
 }
 function onResponse(d) {

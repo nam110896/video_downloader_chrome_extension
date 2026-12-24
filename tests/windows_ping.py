@@ -3,7 +3,7 @@ import json, struct, subprocess, tempfile, zipfile
 from pathlib import Path
 
 with tempfile.TemporaryDirectory() as d:
-    with zipfile.ZipFile('release/VideoStreamDownloader-1.6.0-Full-Win64.zip') as z:
+    with zipfile.ZipFile('release/VideoStreamDownloader-1.7.1-Full-Win64.zip') as z:
         z.extractall(d)
     path=Path(d)/'Windows'
     origin='chrome-extension://'+'a'*32+'/'
@@ -16,5 +16,5 @@ with tempfile.TemporaryDirectory() as d:
     assert result.returncode==0, (result.returncode,result.stderr)
     length=struct.unpack('<I',result.stdout[:4])[0]
     assert length==len(result.stdout)-4
-    assert json.loads(result.stdout[4:])==dict(ok=True,progress=True)
+    assert json.loads(result.stdout[4:])==dict(ok=True,progress=True,turbo=True)
     print('Win64 portable host, native ping, FFmpeg and FFprobe OK')

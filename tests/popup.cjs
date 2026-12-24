@@ -75,6 +75,59 @@ const { chromium } = require("playwright"),
     );
     assert.equal(await streamCard.locator("select").inputValue(), "auto");
     assert.equal(await page.locator("img").count(), 0);
+    const progress = await page.evaluate(() => {
+      jobs["1"] = {
+        state: "downloading",
+        native: true,
+        progress: 68,
+        stats: {
+          speed: 6291456,
+          eta: 78,
+          done: 170,
+          total: 250,
+          threads: 8,
+          resumed: 12,
+          paused: false,
+        },
+      };
+      render();
+      const card = document.querySelector('article[data-id="1"] .status');
+      const running = card.innerText;
+      jobs["1"].stats.paused = true;
+      render();
+      return [
+        running,
+        document.querySelector('article[data-id="1"] .status').innerText,
+      ];
+    });
+    assert.match(
+      progress[0],
+      /68% · 170\/250 đoạn · 6\.00 MB\/s · còn 01:18 · 8 luồng/,
+    );
+    assert.match(progress[0], /Tải tiếp từ đoạn 13/);
+    assert.match(progress[1], /Đã tạm dừng/);
+    const failed = await page.evaluate(() => {
+      jobs["1"] = {
+        state: "failed",
+        native: true,
+        error: "ERR_VIDEO_DOWNLOAD",
+        failure: {
+          code: "ERR_VIDEO_DOWNLOAD",
+          stage: "segment",
+          track: "video",
+          status: 404,
+          part: 5,
+        },
+      };
+      render();
+      return document.querySelector('article[data-id="1"] .status').innerText;
+    });
+    assert.match(failed, /Không tải được dữ liệu hình.*ERR_VIDEO_DOWNLOAD/);
+    assert.match(
+      failed,
+      /Giai đoạn: Tải dữ liệu · track hình · đoạn 5 · HTTP 404/,
+    );
+    assert.equal(await page.locator("#threads").inputValue(), "8");
     for (const width of [380, 420, 440]) {
       await page.setViewportSize({ width, height: 600 });
       await page.evaluate(
@@ -98,6 +151,8 @@ const { chromium } = require("playwright"),
         assert((await page.locator("body").boundingBox()).height <= 570);
         if (!i) await page.screenshot({ path: "/tmp/popup-" + width + ".png" });
         await page.locator("#settings").click();
+        if (!i)
+          await page.screenshot({ path: "/tmp/popup-prefs-" + width + ".png" });
       }
     }
     await page.locator("#diagnostics").click();

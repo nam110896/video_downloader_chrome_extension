@@ -60,7 +60,12 @@ const chrome = {
         postMessage(m) {
           nativeMessages.push(m);
           queueMicrotask(() =>
-            nativeHandler({ ok: true, progress: true, oneClick: true }),
+            nativeHandler({
+              ok: true,
+              progress: true,
+              oneClick: true,
+              turbo: true,
+            }),
           );
         },
         disconnect() {
@@ -191,7 +196,26 @@ function boot() {
   nativeHandler({
     mediaQuality: { phase: "advertised", width: 1920, height: 1080 },
   });
-  nativeHandler({ state: "downloading", progress: 50 });
+  assert.equal(nativeMessages.at(-1).threads, "8");
+  assert.equal(nativeMessages.at(-1).naming, "title");
+  nativeHandler({
+    state: "downloading",
+    progress: 50,
+    stats: { speed: 2097152, eta: 75, done: 5, total: 10, threads: 99 },
+  });
+  await vm.runInContext("queue", ctx);
+  assert.deepEqual(
+    { ...data["job:" + master.id].stats },
+    {
+      speed: 2097152,
+      eta: 75,
+      done: 5,
+      total: 10,
+      threads: 0,
+      resumed: 0,
+      paused: false,
+    },
+  );
   nativeHandler({
     mediaQuality: { phase: "verified", width: 1920, height: 1080 },
   });
@@ -200,6 +224,122 @@ function boot() {
   await vm.runInContext("queue", ctx);
   assert.equal(data["job:" + master.id].mediaQuality.height, 1080);
   assert.equal(data["job:" + master.id].state, "completed");
+  assert.equal(data["job:" + master.id].stats, null);
+  // Structured Companion failure: only allowlisted fields survive.
+  const job = () => data["job:" + master.id];
+  const native = async (quality = "auto") => {
+    assert((await msg("download", master.id, { quality, title: movie })).ok);
+  };
+  await native();
+  for (const [step, status, extra] of [
+    ["classify", "started"],
+    ["classify", "ok", { kind: "master" }],
+    ["video", "ok", { height: 1080, url: "https://SECRET.example/x" }],
+    ["download", "started", { parts: 20 }],
+  ])
+    nativeHandler({ step: { step, status, ...extra } });
+  nativeHandler({
+    state: "downloading",
+    progress: 40,
+    stats: { speed: 1, done: 14, total: 20, threads: 8, tracks: [[4, 10], [10, 10]] },
+  });
+  await vm.runInContext("queue", ctx);
+  assert.equal(job().tracks.video.state, "downloading");
+  assert.equal(job().tracks.audio.state, "downloaded");
+  nativeHandler({ step: { step: "download", status: "failed", code: "ERR_VIDEO_DOWNLOAD" } });
+  nativeHandler({
+    state: "failed",
+    error: {
+      code: "ERR_VIDEO_DOWNLOAD",
+      stage: "segment",
+      track: "video",
+      status: 404,
+      part: 5,
+      reason: "https://SECRET.example/?token=SECRET",
+      url: "https://SECRET.example",
+    },
+  });
+  nativeDisconnect();
+  await vm.runInContext("queue", ctx);
+  assert.equal(job().error, "ERR_VIDEO_DOWNLOAD");
+  assert.deepEqual(JSON.parse(JSON.stringify(job().failure)), {
+    track: "video",
+    stage: "segment",
+    code: "ERR_VIDEO_DOWNLOAD",
+    status: 404,
+    part: 5,
+  });
+  assert.equal(job().tracks.video.state, "failed");
+  assert.equal(job().tracks.audio.state, "downloaded");
+  const exported = (await msg("diagnose")).data.tasks[0];
+  assert.equal(exported.backend, "companion");
+  assert.equal(exported.protocol, "hls");
+  assert.deepEqual(
+    [...exported.steps].map((s) => [s.stage, s.name, s.status]),
+    [
+      [1, "detected", "ok"],
+      [2, "classify", "ok"],
+      [4, "video", "ok"],
+      [6, "backend", "ok"],
+      [7, "download", "failed"],
+    ],
+  );
+  assert(!JSON.stringify([exported, job()]).includes("SECRET"));
+  // The Companion disappears in the middle of a merge.
+  await native();
+  nativeHandler({ step: { step: "mux", status: "started" } });
+  for (const state of ["downloading", "verifying", "merging"])
+    nativeHandler({ state, progress: 96 });
+  await vm.runInContext("queue", ctx);
+  assert.equal(job().state, "merging");
+  nativeDisconnect();
+  await vm.runInContext("queue", ctx);
+  assert.equal(job().error, "ERR_COMPANION_DISCONNECTED");
+  assert.equal(job().steps.at(-1).status, "failed");
+  assert.equal(
+    (await msg("diagnose")).data.tasks[0].companion,
+    "disconnected",
+  );
+  // A Companion without details keeps the general code.
+  await native();
+  nativeHandler({ state: "failed" });
+  nativeDisconnect();
+  await vm.runInContext("queue", ctx);
+  assert.equal(job().error, "ERR_DOWNLOAD_FAILED");
+  const sent = nativeMessages.length;
+  assert.equal(
+    (await msg("download", master.id, { quality: "7" })).error,
+    "ERR_RENDITION_NOT_FOUND",
+  );
+  assert.equal(nativeMessages.length, sent);
+  await native();
+  for (const state of ["verifying", "merging", "verifying_output", "completed"])
+    nativeHandler({ state, progress: 98 });
+  nativeDisconnect();
+  await vm.runInContext("queue", ctx);
+  assert.equal(job().state, "completed");
+  // Companion 1.6 closes without a reply because it does not know the new fields.
+  const connect = chrome.runtime.connectNative;
+  chrome.runtime.connectNative = () => {
+    const port = connect();
+    port.postMessage = () => queueMicrotask(nativeDisconnect);
+    return port;
+  };
+  for (const [reply, code] of [
+    [{ ok: true, progress: true }, "ERR_COMPANION_UPDATE"],
+    [null, "ERR_COMPANION_DISCONNECTED"],
+  ]) {
+    chrome.runtime.sendNativeMessage = async () => {
+      if (!reply) throw Error("not found");
+      return reply;
+    };
+    const r = await msg("download", master.id, { quality: "auto" });
+    assert.equal(r.error, code);
+    assert.equal((await msg("ping")).error, code);
+  }
+  chrome.runtime.connectNative = connect;
+  chrome.runtime.sendNativeMessage = async () => ({ ok: true, turbo: true });
+  assert((await msg("ping")).ok);
   assert((await msg("analyze", master.id)).ok);
   const tracks = vm.runInContext(
     `parseMedia("hls","#EXTM3U\\n#EXT-X-STREAM-INF:BANDWIDTH=1800000,RESOLUTION=1280x720\\nlow.m3u8\\n#EXT-X-STREAM-INF:BANDWIDTH=1700000,RESOLUTION=1920x1080\\nhigh.m3u8")`,
@@ -228,6 +368,24 @@ function boot() {
   Object.assign(download, { state: "complete", exists: true, fileSize: 0 });
   await msg("sync");
   assert.equal(data["job:" + id].state, "failed");
+  assert.equal(data["job:" + id].error, "ERR_OUTPUT_INVALID");
+  for (const [end, code] of [
+    [{ state: "interrupted", error: "NETWORK_FAILED", bytesReceived: 7, totalBytes: 90 }, "ERR_CHROME_DOWNLOAD_INTERRUPTED"],
+    [{ state: "interrupted", error: "SERVER_FORBIDDEN" }, "ERR_ACCESS_DENIED"],
+    [{ state: "interrupted", error: "FILE_NO_SPACE" }, "ERR_DISK_FULL"],
+    [{ state: "interrupted", error: "SECRET" }, "ERR_CHROME_DOWNLOAD_INTERRUPTED"],
+    [{ state: "complete", exists: false, fileSize: 9 }, "ERR_OUTPUT_NOT_FOUND"],
+  ]) {
+    await msg("download", id);
+    Object.assign(download, end);
+    await msg("sync");
+    const j = data["job:" + id];
+    assert.deepEqual([j.state, j.error], ["failed", code]);
+    assert.equal(
+      j.failure.chrome,
+      end.error === "SECRET" ? undefined : end.error,
+    );
+  }
   await msg("download", id);
   Object.assign(download, { state: "complete", exists: true, fileSize: 50 });
   changed({ id: 23, state: { current: "complete" } });
@@ -272,6 +430,49 @@ function boot() {
   };
   assert.equal((await msg("diagnose")).data.storage, false);
   store.set = save;
+  const row = (name) => data.tab5.items.find((x) => x.url.endsWith(name));
+  send("cached", "media", "video/mp4");
+  send("cached", "media", "video/mp4", "");
+  await vm.runInContext("flushAll()", ctx);
+  assert.equal(row("/cached").unverified, false);
+  send("cached", "media", "video/mp4", "");
+  await vm.runInContext("flushAll()", ctx);
+  assert.equal(row("/cached").unverified, false);
+  assert.equal(row("/missing").unverified, true);
+  send("missing", "media", "video/mp4");
+  await vm.runInContext("flushAll()", ctx);
+  assert.equal(row("/missing").unverified, false);
+  for (const ip of [
+    "2001:4860:4860::8888",
+    "2606:4700::1111",
+    "2A00:1450::1",
+    "2001:200::1",
+    "3fff:1000::1",
+    "8.8.8.8",
+  ])
+    assert(ctx.publicIP(ip), ip);
+  for (const ip of [
+    "2001::1",
+    "2001:0:1::1",
+    "2001:1ff::1",
+    "2001:db8::1",
+    "2001:0DB8::1",
+    "2002::1",
+    "3fff::1",
+    "3fff:fff::1",
+    "fc00::1",
+    "fe80::1",
+    "::1",
+    "::ffff:127.0.0.1",
+    "127.0.0.1",
+    "",
+  ])
+    assert(!ctx.publicIP(ip), ip);
+  const code = (text) =>
+    vm.runInContext("problem(Error(" + JSON.stringify(text) + "))", ctx);
+  for (const n of [401, 403])
+    assert.equal(code("HTTP " + n + " · x"), "ERR_ACCESS_DENIED");
+  assert.equal(code("HTTP 404 · x"), "ERR_NETWORK");
   assert.equal((await msg("traceClear")).data.trace, null);
   console.log(
     "Diagnostics, IPv6, iframe response, missing IP, worker restore, redaction and storage failure OK",
@@ -307,4 +508,40 @@ assert.equal(
   c.toSrt("WEBVTT\n\n00:01.123 --> 00:03.234\nChào bạn"),
   "1\r\n00:00:01,123 --> 00:00:03,234\r\nChào bạn\r\n",
 );
+const hls = (tag) =>
+  c.parseMedia("hls", "#EXTM3U\n" + tag + "\n#EXTINF:1,\na.ts\n#EXT-X-ENDLIST")
+    .blocked;
+assert.equal(hls("#EXT-X-DISCONTINUITY-SEQUENCE:0"), "");
+assert.deepEqual(
+  [
+    ...c.parseMedia(
+      "hls",
+      '#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="Tiếng Việt, 2.0",URI="https://x.example.org/expire,ip/a.m3u8"\n#EXT-X-STREAM-INF:CODECS="avc1.640028,mp4a.40.2",RESOLUTION=1920x1080,AUDIO="a"\nv.m3u8',
+    ).children,
+  ],
+  ["https://x.example.org/expire,ip/a.m3u8", "v.m3u8"],
+);
+for (const tag of [
+  "DISCONTINUITY",
+  "BYTERANGE:10@0",
+  "GAP",
+  "PART:DURATION=1",
+  "PART-INF:PART-TARGET=1",
+  "PRELOAD-HINT:TYPE=PART",
+  'MAP:URI="i.mp4",BYTERANGE="9@0"',
+])
+  assert.match(hls("#EXT-X-" + tag), /Chưa hỗ trợ/, tag);
+const T = '<SegmentTemplate media="$Number$.m4s" initialization="i.mp4"/>';
+const dash = (video, audio) =>
+  c.parseMedia(
+    "dash",
+    '<MPD><Period><AdaptationSet contentType="video">' +
+      video +
+      '<Representation id="1" height="720"/></AdaptationSet><AdaptationSet contentType="audio">' +
+      audio +
+      '<Representation id="2"/></AdaptationSet></Period></MPD>',
+  );
+assert.equal(dash(T, T).blocked, "");
+assert.match(dash(T, "").blocked, /Âm thanh DASH/);
+assert(dash("", T).blocked && dash("", T).variants[0].disabled);
 console.log("HLS DASH DRM VTT OK");
