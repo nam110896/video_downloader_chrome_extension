@@ -305,10 +305,14 @@ async function handle(m) {
     Live.app(m.tab, x, "extension", m.stage, m.status, m.code);
     return;
   }
-  if (x.blockedByPlayer && m.action !== "cancel")
+  if (x.blockedByPlayer && m.action !== "cancel") {
+    Live.app(m.tab, x, "extension", "format", 0, "protected");
     throw Error("ERR_DRM_PROTECTED");
-  if (x.unverified && m.action !== "cancel")
+  }
+  if (x.unverified && m.action !== "cancel") {
+    Live.app(m.tab, x, "extension", "playlist", 0, "ERR_INVALID_MEDIA_URL");
     throw Error("ERR_INVALID_MEDIA_URL");
+  }
   if (m.action === "analyze" && stream(x))
     return analyze(x, m.tab, x.type === "dash" ? m.parsed : null);
   if (m.action === "block" && stream(x))

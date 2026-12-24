@@ -213,7 +213,7 @@ function setupPanel() {
   });
   bind($("updateReport"), () => inspect());
   bind($("resetReport"), () => inspect("traceClear"));
-  bind($("exportReport"), async () => {
+  const exportReport = async () => {
     if (!(await inspect()))
       notify("Worker không phản hồi; xuất báo cáo lỗi kết nối.");
     const a = document.createElement("a");
@@ -226,7 +226,9 @@ function setupPanel() {
     document.body.append(a);
     a.click();
     a.remove();
-  });
+  };
+  bind($("exportReport"), exportReport);
+  bind($("exportQuick"), exportReport);
   setInterval(async () => {
     if ($("panel").hidden || refreshing) return;
     refreshing = true;

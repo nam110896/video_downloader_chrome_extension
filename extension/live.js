@@ -69,8 +69,8 @@ const Live = (() => {
   const bump = (obj, k) => {
     obj[k] = (obj[k] || 0) + 1;
   };
-  function push(r, e) {
-    e.at = new Date().toISOString();
+  function push(r, e, timestamp = Date.now()) {
+    e.at = new Date(timestamp).toISOString();
     r.events.push(e);
     if (r.events.length > MAX_EVENTS) {
       r.events.shift();
@@ -200,28 +200,36 @@ const Live = (() => {
       if (k !== "segment_candidate") {
         const [s, change] = await source(r, d.url);
         s.appearances++;
-        push(r, {
-          actor: "player",
-          stage: k,
-          source: s.id,
-          change,
-          status,
-          frame: Number.isInteger(d.frameId) ? d.frameId : -1,
-          generation: r.navigation,
-          expires: s.expiry,
-          cache: !!d.fromCache,
-        });
+        push(
+          r,
+          {
+            actor: "player",
+            stage: k,
+            source: s.id,
+            change,
+            status,
+            frame: Number.isInteger(d.frameId) ? d.frameId : -1,
+            generation: r.navigation,
+            expires: s.expiry,
+            cache: !!d.fromCache,
+          },
+          d.timeStamp || Date.now(),
+        );
       } else if (
         status >= 400 ||
         status === 0 ||
         r.counts.player_segment_candidate <= 3
       ) {
-        push(r, {
-          actor: "player",
-          stage: k,
-          status,
-          generation: r.navigation,
-        });
+        push(
+          r,
+          {
+            actor: "player",
+            stage: k,
+            status,
+            generation: r.navigation,
+          },
+          d.timeStamp || Date.now(),
+        );
       }
       save();
     });
@@ -231,29 +239,30 @@ const Live = (() => {
     if (status === 404) return "not_found";
     if (status >= 300 && status < 400) return "redirect";
     if (status >= 400) return "http_failure";
-    return (
-      {
-        ERR_DRM_PROTECTED: "protected",
-        ERR_UNSUPPORTED_FORMAT: "format",
-        ERR_NETWORK_TIMEOUT: "timeout",
-        ERR_NETWORK: "network",
-        ERR_COMPANION_DISCONNECTED: "companion_disconnected",
-        ERR_INVALID_MEDIA_URL: "source_missing",
-        ERR_STORAGE_FAILED: "storage",
-        ERR_STORAGE_PROVIDER: "provider",
-        ERR_DOWNLOAD_FAILED: "download_failure",
-        ERR_CANCELLED: "cancelled",
-        format: "format",
-        protected: "protected",
-        network: "network",
-        storage: "storage",
-        merge: "merge",
-        cancelled: "cancelled",
-        unknown: "unknown",
-        ok: "ok",
-        started: "started",
-      }[code] || "unknown"
-    );
+    const codes = {
+      ERR_DRM_PROTECTED: "protected",
+      ERR_UNSUPPORTED_FORMAT: "format",
+      ERR_NETWORK_TIMEOUT: "timeout",
+      ERR_NETWORK: "network",
+      ERR_COMPANION_DISCONNECTED: "companion_disconnected",
+      ERR_INVALID_MEDIA_URL: "source_missing",
+      ERR_STORAGE_FAILED: "storage",
+      ERR_STORAGE_PROVIDER: "provider",
+      ERR_DOWNLOAD_FAILED: "download_failure",
+      ERR_CANCELLED: "cancelled",
+      format: "format",
+      protected: "protected",
+      network: "network",
+      storage: "storage",
+      merge: "merge",
+      cancelled: "cancelled",
+      unknown: "unknown",
+      ok: "ok",
+      started: "started",
+    };
+    return typeof code === "string" && Object.hasOwn(codes, code)
+      ? codes[code]
+      : "unknown";
   }
   function app(tab, x, actor, stage, status = 0, code = "unknown") {
     // Strict allowlists for values received across native messaging.
@@ -283,21 +292,27 @@ const Live = (() => {
         key = await fingerprint(salt + "\n" + u.origin + u.pathname);
       let s = r.sources.find((v) => v.key === key);
       if (!s) [s] = await source(r, x.url);
-      const urlMatch =
-        s.full === (await fingerprint(salt + "\n" + u.href))
+      const urlMatch = !s.appearances
+        ? "no_player_observation"
+        : s.full === (await fingerprint(salt + "\n" + u.href))
           ? "latest_observed_url"
           : "different_from_latest";
       const result = category(status, code);
       bump(r.counts, actor + "_" + stage + "_" + (status || result));
-      push(r, {
-        actor,
-        stage,
-        source: s.id,
-        status,
-        result,
-        urlMatch,
-        generation: r.navigation,
-      });
+      if (
+        stage !== "segment" ||
+        status !== 200 ||
+        r.counts.companion_segment_200 <= 3
+      )
+        push(r, {
+          actor,
+          stage,
+          source: s.id,
+          status,
+          result,
+          urlMatch,
+          generation: r.navigation,
+        });
       save();
     });
   }
