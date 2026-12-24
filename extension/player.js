@@ -74,7 +74,10 @@ async function scanPlayers(tabId) {
   return serialize(async () => {
     const key = "tab" + tabId;
     const data = (await jobFor(key)) || { items: [], frames: {}, segments: [] };
-    for (const x of data.items) delete x.player;
+    for (const x of data.items) {
+      delete x.player;
+      delete x.guarded;
+    }
     const summary = {
       frames: frames.length,
       videos: found.length,
@@ -83,6 +86,7 @@ async function scanPlayers(tabId) {
       matched: 0,
       unmatched: 0,
       tracks: 0,
+      protected: 0,
       at: Date.now(),
     };
     for (const video of found) {
@@ -93,8 +97,13 @@ async function scanPlayers(tabId) {
         summary.tracks++;
         addTrack(data.items, t, video.frame);
       }
+      if (video.protected) summary.protected++;
       if (video.blob) {
         summary.blob++;
+        // The player uses keys, but which playlist it reads is not known.
+        if (video.protected)
+          for (const x of data.items)
+            if (stream(x) && x.frame === video.frame) x.guarded = true;
         continue;
       }
       if (!video.url) continue;

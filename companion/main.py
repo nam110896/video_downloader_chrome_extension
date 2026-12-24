@@ -1,12 +1,13 @@
 import json, os, re, struct, sys, threading, time, unicodedata
 from pathlib import Path
 from urllib.parse import urlsplit
-from engine import combine, convert_recording, mismatch, pairs, save, Problem, tool, vacant
+from engine import combine, convert_recording, facts, mismatch, pairs, save, Problem, tool, vacant
 from PySide6.QtCore import QThread, Signal, QSettings, Qt, QStandardPaths, QTimer
 from PySide6.QtWidgets import (QApplication,QFileDialog,QLabel,
                                QMessageBox,QProgressBar,QPushButton,QVBoxLayout,QWidget)
 
 NAME='com.vsd.downloader'
+VERSION='1.10.0'
 ROOT=Path(sys.executable if getattr(sys,'frozen',False) else __file__).resolve().parent
 CONFIG=ROOT/(NAME+'.json')
 # Fixed by "key" in extension/manifest.json, so nobody has to copy it.
@@ -399,14 +400,19 @@ def choose_pairs(parent=None):
     if not found:
         QMessageBox.warning(parent,'VSD','Chưa tìm thấy cặp nào để ghép.\n'+(skipped or 'Hãy chọn một tệp hình và một tệp tiếng.'))
         return None
-    lines=[]
+    lines=[];doubt=False
     for video,audio,title in found[:15]:
-        gap=mismatch(video,audio)
-        lines.append(f'• {title}\n   {video.name} + {audio.name}'+(f'\n   ⚠ Lệch nhau khoảng {gap} giây. Kiểm tra có đúng cặp không.' if gap else ''))
+        gap=mismatch(video,audio);(picture,a),(sound,b)=facts(video),facts(audio)
+        lines.append(f'• {title}\n   Hình: {video.name} ({picture})\n   Tiếng: {audio.name} ({sound})')
+        if gap:
+            lines.append(f'   ⚠ Lệch nhau khoảng {gap} giây. Kiểm tra có đúng cặp không.')
+        if a and b and a!=b:
+            lines.append(f'   ⚠ Tệp hình ghi ngôn ngữ {a}, tệp tiếng ghi {b}.')
+        doubt=doubt or bool(gap) or bool(a and b and a!=b)
     if len(found)>15:
         lines.append(f'… và {len(found)-15} cặp khác')
     text=f'Ghép {len(found)} cặp sau?\n'+'\n'.join(lines)+('\n\nBỏ qua:\n'+skipped if skipped else '')
-    if QMessageBox.question(parent,'VSD',text)!=QMessageBox.Yes:
+    if QMessageBox.question(parent,'VSD',text,QMessageBox.Yes|QMessageBox.No,QMessageBox.No if doubt else QMessageBox.Yes)!=QMessageBox.Yes:
         return None
     # Used only for a picture that MP4 cannot hold. Nothing is re-encoded.
     return Window(dict(type='pair',pairs=found,mkv=True))
@@ -424,7 +430,7 @@ def main():
     src,dst=streams()
     job=receive(src)
     tool('ffmpeg');tool('ffprobe')
-    payload=json.dumps(dict(ok=True,progress=True,turbo=True,multi=True,control=True,**({'oneClick':True} if 'title' in job else {}))).encode()
+    payload=json.dumps(dict(ok=True,progress=True,turbo=True,multi=True,control=True,version=VERSION,**({'oneClick':True} if 'title' in job else {}))).encode()
     dst.write(struct.pack('<I',len(payload))+payload);dst.flush()
     if job['action']=='ping':
         return 0

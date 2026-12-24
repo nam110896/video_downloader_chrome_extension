@@ -241,6 +241,8 @@ const Live = (() => {
     if (status >= 400) return "http_failure";
     const codes = {
       ERR_DRM_PROTECTED: "protected",
+      ERR_PROTECTION_UNCONFIRMED: "protection_unconfirmed",
+      ERR_PROVIDER_OFFICIAL_OFFLINE_ONLY: "official_offline_only",
       ERR_UNSUPPORTED_FORMAT: "format",
       ERR_NETWORK_TIMEOUT: "timeout",
       ERR_NETWORK: "network",

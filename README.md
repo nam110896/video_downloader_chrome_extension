@@ -1,4 +1,4 @@
-# Video Stream Downloader 1.9.0
+# Video Stream Downloader 1.10.0
 
 Tiện ích Chrome Manifest V3 có giao diện tiếng Việt, giúp tìm video và phụ đề rời trong tab đang phát mà không cần mở F12. Bạn chọn nguồn và bấm tải. Ứng dụng Windows đi kèm có thể ghép các luồng HLS/DASH được hỗ trợ thành MP4.
 
@@ -11,6 +11,16 @@ Tiện ích Chrome Manifest V3 có giao diện tiếng Việt, giúp tìm video 
 **Dùng:** mở trang có video, bấm phát, bấm biểu tượng tiện ích, bấm **Tải MP4**. Tệp nằm trong Downloads.
 
 **Nâng cấp từ 1.8.0 trở về trước:** gỡ tiện ích cũ trong Chrome rồi làm lại ba bước trên một lần, vì ID tiện ích đã được cố định. Các lựa chọn trong Cài đặt trở về mặc định.
+
+## Có gì mới trong 1.10.0
+
+- **Trang Netflix:** popup ghi rõ nội dung chỉ xem offline được trong ứng dụng chính thức và có nút **Cách xem offline** mở trang trợ giúp của Netflix. Tiện ích không liệt kê nguồn, không tải, không ghi hình và không gửi yêu cầu nào tới dịch vụ này. Tab khác vẫn dùng như bình thường. Thiết bị, phim và gói được hỗ trợ do Netflix quyết định và có thể thay đổi.
+- **Dấu hiệu bảo vệ:** nếu trình phát dùng khóa bảo vệ, hoặc tệp không nhận diện được có chuỗi byte đáng ngờ, tiện ích dừng và ghi rõ **chưa xác nhận DRM** (`ERR_PROTECTION_UNCONFIRMED`). Dấu hiệu nằm trong manifest hoặc cấu trúc MP4 vẫn là `ERR_DRM_PROTECTED`. VIDEO RECORDER kiểm tra cả các khung con của trang.
+- **MP4 trực tiếp:** có **Tạm dừng** và **Tiếp tục**. Khi mất mạng giữa chừng, **Thử lại** nối tiếp phần đã tải nếu máy chủ hỗ trợ Range chuẩn. Chrome tự đối chiếu ETag hoặc Last-Modified, tệp đã đổi thì tải lại từ đầu. Địa chỉ không bị sửa. Lỗi 401/403 không được nối tiếp.
+- **Ghép tệp có sẵn:** hộp xác nhận ghi độ phân giải, FPS, codec, thời lượng và ngôn ngữ của từng tệp. Nếu hai tệp lệch thời lượng hoặc khác ngôn ngữ, nút mặc định là **Không**.
+- **Phiên bản:** nếu tiện ích và Companion khác phiên bản, popup nhắc thay cả hai. Companion 1.9.0 vẫn tải được với tiện ích 1.10.0.
+
+Danh sách chức năng và cách từng chức năng được kiểm tra: [FEATURE_INVENTORY.md](https://github.com/nam110896/video_downloader_chrome_extension/blob/main/FEATURE_INVENTORY.md).
 
 ## Có gì thay đổi trong giao diện (1.9.0)
 
@@ -27,7 +37,7 @@ Tiện ích Chrome Manifest V3 có giao diện tiếng Việt, giúp tìm video 
 - Mở Video Stream Downloader → **Trợ giúp → Thông số kỹ thuật**. Dashboard tự cập nhật mỗi 2 giây khi mở. Nếu muốn kiểm tra mạng tổng quát, chọn **Đo chi tiết và tải lại**.
 - Nếu chức năng tải lỗi, để nguyên tab và bấm **Lưu báo cáo lỗi** trong Trợ giúp hoặc ngay trên thẻ video bị lỗi. File TXT tải xuống qua Chrome, có hướng dẫn cho AI phân biệt lỗi mạng, xác thực, định dạng và ghép.
 - File chứa mã playlist P1/P2, lần xuất hiện, thời gian UTC, exp JWT nếu đọc được, lượt chuyển trang, thay đổi URL, mã HTTP và giai đoạn ứng dụng. Không ghi URL, hostname, cookie, JWT đầy đủ, Referer, tiêu đề trang hay nội dung phản hồi. Giá trị exp chỉ được giải mã từ claim, chưa xác thực chữ ký. URL thay đổi không chứng minh token thay đổi hoặc chỉ dùng một lần.
-- Thống kê là số sự kiện quan sát được (có thể gồm request lặp, audio hoặc quảng cáo). Không quan sát được mọi request cache/DRM/segment không nhận diện được. Không tạo request bổ sung để chẩn đoán. Bản Companion cũ không gửi mã HTTP chi tiết; hãy cập nhật Companion từ bản Full 1.9.0.
+- Thống kê là số sự kiện quan sát được (có thể gồm request lặp, audio hoặc quảng cáo). Không quan sát được mọi request cache/DRM/segment không nhận diện được. Không tạo request bổ sung để chẩn đoán. Bản Companion cũ không gửi mã HTTP chi tiết; hãy cập nhật Companion từ bản Full 1.10.0.
 - Dữ liệu phiên giữ tối đa 12 tab, 80 playlist và 120 sự kiện gần nhất mỗi tab, hết hạn sau 60 phút không hoạt động; đóng tab, bấm Dừng và xóa báo cáo hoặc đóng trình duyệt sẽ xóa dữ liệu. Tự theo dõi tiếp khi có sự kiện media mới. Có thể mất vài sự kiện gần nhất nếu worker bị ngắt trước khi ghi. Không xuất hash hoặc salt dùng nội bộ để đối chiếu URL.
 - Không thay đổi cơ chế xác thực, không lấy token từ API, không tự gửi lại URL và không giải mã nội dung được bảo vệ.
 
@@ -199,6 +209,7 @@ Bản này dùng worker.js cho sự kiện và bộ nhớ phiên, analysis.js ch
 | [extension/manifest.json](extension/manifest.json) | Khai báo quyền Chrome và các thành phần Manifest V3. |
 | [extension/downloads.js](extension/downloads.js), [shared.js](extension/shared.js) | Theo dõi tác vụ, chuyển trạng thái và xử lý mã lỗi. |
 | [diagnostics.js](extension/diagnostics.js), [panel.js](extension/panel.js) | Đếm sự kiện, kiểm tra quyền, bộ nhớ và đường truyền thông báo. |
+| [extension/provider.js](extension/provider.js) | Nhận diện dịch vụ chỉ cho xem offline trong ứng dụng chính thức, theo tên máy chủ. |
 | [extension/worker.js](extension/worker.js) | Theo dõi phản hồi mạng, gộp nguồn theo tab và kết nối Native Messaging. |
 | [extension/analysis.js](extension/analysis.js) | Đọc HLS, DASH, kiểm tra dấu hiệu mã hóa và chuyển WebVTT sang SRT. |
 | [extension/ui.js](extension/ui.js), [index.html](extension/index.html), [style.css](extension/style.css) | Cửa sổ danh sách nguồn, bộ lọc, cài đặt và tiến trình tải. |

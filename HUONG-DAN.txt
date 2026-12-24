@@ -1,4 +1,4 @@
-VIDEO STREAM DOWNLOADER 1.9.0 - CÀI ĐẶT
+VIDEO STREAM DOWNLOADER 1.10.0 - CÀI ĐẶT
 
 1. Giải nén toàn bộ tệp ZIP vào một thư mục cố định, ví dụ D:\VideoDownloader.
    Không chạy trực tiếp trong cửa sổ ZIP.
@@ -14,9 +14,15 @@ VIDEO STREAM DOWNLOADER 1.9.0 - CÀI ĐẶT
 SỬ DỤNG
    Mở trang có video, bấm phát, bấm biểu tượng tiện ích, bấm "Tải MP4".
 
-NÂNG CẤP TỪ BẢN CŨ
-   Ở chrome://extensions, bấm Xóa tại tiện ích cũ, rồi làm lại 3 bước trên.
-   Chỉ cần làm vậy một lần khi lên 1.9.0.
+NÂNG CẤP TỪ 1.9.0 (không cần xóa tiện ích)
+   1. Đóng cửa sổ Companion.
+   2. Giải nén gói mới, chép đè hai thư mục extension và Windows vào chỗ cũ.
+   3. Ở chrome://extensions, bấm nút mũi tên tròn (Tải lại) tại tiện ích.
+   Cài đặt và kết nối được giữ nguyên.
+   Quay lại 1.9.0: làm như trên với gói 1.9.0.
+
+NÂNG CẤP TỪ 1.8.0 TRỞ VỀ TRƯỚC
+   Bấm Xóa tại tiện ích cũ, rồi làm lại 3 bước cài đặt. Chỉ cần một lần.
 
 GỠ
    Mở Companion.exe, bấm "Gỡ kết nối với Chrome", gỡ tiện ích trong Chrome

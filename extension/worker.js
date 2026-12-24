@@ -1,4 +1,10 @@
-importScripts("shared.js", "analysis.js", "subtitles.js", "tasks.js");
+importScripts(
+  "shared.js",
+  "provider.js",
+  "analysis.js",
+  "subtitles.js",
+  "tasks.js",
+);
 const S = chrome.storage.session,
   L = chrome.storage.local;
 const mimeMap = {
@@ -160,6 +166,9 @@ function detect(d) {
   const id = d.tabId;
   if (id < 0) return "noTab";
   if (d.type === "main_frame") clearTab(id);
+  // Media of these services is never listed.
+  if (providerOf(d.type === "main_frame" ? d.url : d.initiator))
+    return "provider";
   if (d.statusCode < 200 || d.statusCode >= 300) return "http";
   if (d.url.length > 16384) return "invalid";
   const u = new URL(d.url);
@@ -243,7 +252,7 @@ function onResponse(d) {
     warn("ERR_INVALID_MEDIA_URL");
   }
   reportResponse(d, reason);
-  Live.observe(d, reason, d.statusCode);
+  if (reason !== "provider") Live.observe(d, reason, d.statusCode);
 }
 chrome.webRequest.onResponseStarted.addListener(onResponse, urls, [
   "responseHeaders",

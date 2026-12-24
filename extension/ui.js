@@ -209,6 +209,14 @@ function renderStatus(a, x) {
   }
   const row = add(box, "div");
   row.className = "row";
+  if (j.downloadId) {
+    const hold = btn(row, "Tạm dừng", async () => {
+      const [d] = await chrome.downloads.search({ id: j.downloadId });
+      await request(d?.paused ? "resume" : "pause", x);
+      hold.textContent = d?.paused ? "Tạm dừng" : "Tiếp tục";
+    });
+    hold.dataset.hold = "";
+  }
   // The Companion can pause only while it is fetching segments.
   if (j.native && j.state === "downloading")
     btn(row, j.stats?.paused ? "Tiếp tục" : "Tạm dừng", () =>
@@ -222,6 +230,9 @@ function renderStatus(a, x) {
       if (!bar.isConnected) return;
       const [d] = await chrome.downloads.search({ id: j.downloadId });
       if (!d || d.state !== "in_progress") return;
+      row.querySelector("[data-hold]").textContent = d.paused
+        ? "Tiếp tục"
+        : "Tạm dừng";
       if (d.totalBytes > 0) {
         bar.max = d.totalBytes;
         bar.value = d.bytesReceived;
@@ -413,6 +424,11 @@ function card(x, parent) {
     add(a, "p", messages.ERR_DRM_PROTECTED);
     return;
   }
+  if (x.guarded) {
+    add(a, "p", describe("ERR_PROTECTION_UNCONFIRMED")).className = "error";
+    a.append(info);
+    return;
+  }
   if (x.unverified) {
     btn(row, "Tải xuống", () => {}, true).disabled = true;
     add(
@@ -579,6 +595,34 @@ function card(x, parent) {
     }
   });
 }
+function providerCard(list, site) {
+  $("state").textContent = "● " + site.name;
+  $("count").textContent = "";
+  const a = add(list, "article");
+  add(a, "h2", site.name + " — tải offline trong ứng dụng được hỗ trợ");
+  add(
+    a,
+    "p",
+    "Tiện ích không tải hoặc ghi hình nội dung của " +
+      site.name +
+      ". Để xem khi không có mạng, dùng nút tải trong ứng dụng " +
+      site.name +
+      " trên thiết bị được hỗ trợ, tùy phim, gói và khu vực.",
+  );
+  const row = add(a, "div");
+  row.className = "row";
+  btn(
+    row,
+    "Cách xem offline",
+    () => chrome.tabs.create({ url: site.help }),
+    true,
+  );
+  add(
+    a,
+    "p",
+    "Thiết bị được hỗ trợ có thể thay đổi. Trang trợ giúp chính thức luôn là thông tin mới nhất.",
+  );
+}
 function render() {
   const list = $("list"),
     top = list.scrollTop;
@@ -590,6 +634,11 @@ function render() {
       ].indexOf(focus)
     : -1;
   list.replaceChildren();
+  const site = PROVIDERS[providerOf(tab?.url)];
+  $("record").hidden = !!site;
+  $("refresh").hidden = !!site || !$("panel").hidden;
+  $("version").textContent = "v" + chrome.runtime.getManifest().version;
+  if (site) return providerCard(list, site);
   const visible = items.filter(
     (x) =>
       !x.group ||
@@ -616,7 +665,6 @@ function render() {
     ? "● Đang theo dõi"
     : "○ Đã tạm dừng";
   $("count").textContent = videos.length ? videos.length + " nguồn video" : "";
-  $("version").textContent = "v" + chrome.runtime.getManifest().version;
   if (!shown.length) {
     const empty = add(list, "div");
     empty.className = "empty";
@@ -678,6 +726,16 @@ async function sync() {
   await request("sync");
   await reload();
 }
+function outdated(version) {
+  const own = chrome.runtime.getManifest().version;
+  return version === own
+    ? ""
+    : "Companion (" +
+        (version || "bản cũ") +
+        ") khác phiên bản với tiện ích (" +
+        own +
+        "). Vẫn tải được, nhưng nên thay cả hai thư mục bằng gói Full mới.";
+}
 // Say what is missing before the user presses download.
 async function checkCompanion() {
   const id = $("list").querySelector("article")?.dataset.id;
@@ -686,7 +744,9 @@ async function checkCompanion() {
   if (!items.some((x) => x.id === id && stream(x))) return;
   if ((await S.get("companion")).companion) return;
   try {
-    await request("ping");
+    const old = outdated((await request("ping"))?.version);
+    $("noticeText").textContent = old;
+    $("notice").hidden = !old || !$("panel").hidden;
   } catch (e) {
     $("noticeText").textContent =
       problem(e) === "ERR_COMPANION_UPDATE"
@@ -746,9 +806,9 @@ async function init() {
     $("settings").setAttribute("aria-expanded", String(!$("prefs").hidden));
   };
   bind($("connect"), async () => {
-    await request("ping");
+    const { version } = await request("ping");
     $("notice").hidden = true;
-    notify("Companion đã kết nối.");
+    notify(outdated(version) || "Companion " + version + " đã kết nối.");
   });
   bind($("refresh"), async () => {
     await sync();
@@ -792,7 +852,11 @@ async function init() {
   });
   await sync();
   // Reads the video tags already on the page. Sends nothing over the network.
-  if ($("enabled").checked && (await request("scan").catch(() => 0)))
+  if (
+    $("enabled").checked &&
+    !providerOf(tab.url) &&
+    (await request("scan").catch(() => 0))
+  )
     await reload();
   await checkCompanion();
 }

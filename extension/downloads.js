@@ -127,9 +127,11 @@ function turboStats(v) {
 }
 // An older Companion closes on fields it does not know. Tell that apart from a missing one.
 const controls = ["pause", "resume", "cancel"];
+let companionVersion = "";
 async function companionProblem() {
   try {
     const r = await chrome.runtime.sendNativeMessage(host, { action: "ping" });
+    companionVersion = /^\d+(\.\d+){1,3}$/.test(r?.version) ? r.version : "";
     if (r?.ok) return r.control ? "" : "ERR_COMPANION_UPDATE";
   } catch {
     warn("ERR_COMPANION_DISCONNECTED");
@@ -420,12 +422,31 @@ async function exportSubtitles(x, m) {
   }
   return rows.map(({ error }) => ({ error }));
 }
+// Chrome keeps the partial file and asks for the rest with If-Range, so a file
+// that changed on the server starts again. The address stays as it was.
+async function resumeDownload(key, x, last) {
+  if (last?.state !== "failed" || !last.downloadId) return false;
+  if (last.error === "ERR_ACCESS_DENIED") return false;
+  const [d] = await chrome.downloads.search({ id: last.downloadId });
+  if (d?.state !== "interrupted" || !d.canResume || d.url !== x.url)
+    return false;
+  try {
+    await chrome.downloads.resume(d.id);
+  } catch {
+    return false;
+  }
+  await step(key, "download", "started", {});
+  await update(key, "downloading", { downloadId: d.id });
+  await syncDownload(key, await jobFor(key));
+  return true;
+}
 async function start(x, m) {
   const key = "job:" + x.id;
   if (active((await jobFor(key))?.state) || running.has(key) || ports.has(key))
     throw Error("ERR_BUSY");
   running.add(key);
   try {
+    const last = await jobFor(key);
     await update(key, "queued", {
       native: stream(x),
       tab: m.tab,
@@ -459,6 +480,7 @@ async function start(x, m) {
         container: mkv ? "mkv" : "mp4",
       });
     }
+    if (!isSub(x) && (await resumeDownload(key, x, last))) return;
     if (!isSub(x)) await checkVideo(x.url);
     let url = x.url;
     if (m.srt) {
@@ -579,13 +601,18 @@ async function handle(m) {
     throw Error("ERR_INVALID_MEDIA_URL");
   if (["traceStart", "traceClear", "diagnose"].includes(m.action))
     return diagnostic(m);
+  if (["scan", "analyze", "download", "subtitles"].includes(m.action)) {
+    const page = await chrome.tabs.get(m.tab).catch(() => null);
+    if (providerOf(page?.url))
+      throw Error("ERR_PROVIDER_OFFICIAL_OFFLINE_ONLY");
+  }
   if (m.action === "scan") return scanPlayers(m.tab);
   if (m.action === "ping") {
     const code = await companionProblem();
     // The popup asks once per browser session while everything works.
     await S.set({ companion: !code });
     if (code) throw Error(code);
-    return true;
+    return { version: companionVersion };
   }
   if (m.action === "clear") return clearTab(m.tab);
   if (m.action === "merge") return openMerge();
@@ -624,6 +651,10 @@ async function handle(m) {
     Live.app(m.tab, x, "extension", "playlist", 0, "ERR_INVALID_MEDIA_URL");
     throw Error("ERR_INVALID_MEDIA_URL");
   }
+  if (x.guarded && ["analyze", "download"].includes(m.action)) {
+    Live.app(m.tab, x, "extension", "format", 0, "ERR_PROTECTION_UNCONFIRMED");
+    throw Error("ERR_PROTECTION_UNCONFIRMED");
+  }
   if (m.action === "analyze" && stream(x))
     return analyze(x, m.tab, x.type === "dash" ? m.parsed : null);
   if (m.action === "block" && stream(x))
@@ -651,9 +682,9 @@ async function handle(m) {
     const j = await jobFor("job:" + x.id);
     const port = ports.get("job:" + x.id);
     if (port && active(j?.state)) return port.postMessage({ action: m.action });
-    if (m.action !== "cancel") throw Error("ERR_COMPANION_DISCONNECTED");
     if (j?.downloadId && active(j.state))
-      return chrome.downloads.cancel(j.downloadId);
+      return chrome.downloads[m.action](j.downloadId);
+    if (m.action !== "cancel") throw Error("ERR_COMPANION_DISCONNECTED");
   }
   throw Error("ERR_UNSUPPORTED_FORMAT");
 }

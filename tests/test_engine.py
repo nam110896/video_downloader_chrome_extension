@@ -827,5 +827,35 @@ class Tests(unittest.TestCase):
             self.assertIn(b'"state": "cancelled"',pipe.getvalue())
             self.assertEqual(list(out.glob('*.mp4')),[])
 
+    def test_pair_details(self):
+        """The confirmation shows FFprobe facts and doubts a pair with two languages."""
+        with tempfile.TemporaryDirectory() as folder:
+            d=Path(folder);clip=self.picture(d/'Phim.mp4','1280x720');sound=self.tone(d/'Phim.m4a')
+            v,a=d/'Hình.mp4',d/'Tiếng.m4a'
+            self.ff('-i',clip,'-c','copy','-metadata:s:v:0','language=vie',v);self.ff('-i',sound,'-c','copy','-metadata:s:a:0','language=eng',a)
+            self.assertEqual(e.facts(v),('1280×720 · 5 FPS · H264 · 00:02 · vie','vie'))
+            self.assertEqual(e.facts(sound)[1],'')
+            app=QApplication.instance() or QApplication([]);box=main.QMessageBox
+            for files,default,warned in (((v,a),box.No,True),((clip,sound),box.Yes,False)):
+                with patch.object(main.QFileDialog,'getOpenFileNames',return_value=([str(p) for p in files],'')),patch.object(box,'question',return_value=box.No) as ask:
+                    self.assertIsNone(main.choose_pairs())
+                self.assertEqual(ask.call_args[0][4],default)
+                self.assertEqual('⚠' in ask.call_args[0][2],warned)
+                self.assertIn('1280×720',ask.call_args[0][2])
+
+    def test_versions(self):
+        root=Path(__file__).resolve().parents[1]
+        for f in ('extension/manifest.json','package.json'):
+            self.assertEqual(json.loads((root/f).read_text('utf8'))['version'],main.VERSION)
+
+    def test_unconfirmed_protection(self):
+        """Both stop. Only a mark inside a real MP4 structure is called protected."""
+        for data,code in ((box(b'moov',box(b'pssh')),'ERR_DRM_PROTECTED'),(b'\0'*8+b'..encv..','ERR_PROTECTION_UNCONFIRMED')):
+            with tempfile.TemporaryDirectory() as folder:
+                d=Path(folder);out=d/'out';out.mkdir();(d/'a.m4s').write_bytes(data)
+                (d/'a.m3u8').write_text('#EXTM3U\na.m4s\n#EXT-X-ENDLIST');self.media_server(d)
+                path,failure,_=self.attempt(self.job('a.m3u8'),out/'x.mp4')
+                self.assertIsNone(path);self.assertEqual(failure['code'],code);self.assertFalse((out/'x.mp4').exists())
+
 if __name__=='__main__':
     unittest.main()

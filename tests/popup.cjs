@@ -333,6 +333,39 @@ const { chromium } = require("playwright"),
       }),
       [["0"], false, ["1"], "Đang phát · 1280 × 720 · 25 phút"],
     );
+    // A Companion of another version still works, and the popup says what to do.
+    assert.deepEqual(
+      await page.evaluate(async () => {
+        const send = chrome.runtime.sendMessage;
+        const all = [];
+        const mp4 = items.map((x) => x.type);
+        items[0].type = "hls";
+        for (const version of [
+          "",
+          "1.9.0",
+          chrome.runtime.getManifest().version,
+        ]) {
+          chrome.runtime.sendMessage = async (m) =>
+            m.action === "ping" ? { ok: true, data: { version } } : send(m);
+          await checkCompanion();
+          const box = document.getElementById("notice");
+          all.push([
+            box.hidden,
+            /nên thay cả hai/.test(
+              document.getElementById("noticeText").textContent,
+            ),
+          ]);
+        }
+        chrome.runtime.sendMessage = send;
+        items[0].type = mp4[0];
+        return all;
+      }),
+      [
+        [false, true],
+        [false, true],
+        [true, false],
+      ],
+    );
     // A missing Companion is announced before the download fails.
     await page.evaluate(async () => {
       const send = chrome.runtime.sendMessage;

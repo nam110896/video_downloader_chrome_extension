@@ -678,7 +678,7 @@ def failure(exc):
     if str(exc)=='Đã hủy':
         code='ERR_CANCELLED'
     elif isinstance(exc,ProtectionMarker):
-        code='ERR_DRM_PROTECTED'
+        code=code or 'ERR_DRM_PROTECTED'
     elif code:
         pass
     elif any(k in str(exc) for k in ('mã hóa','bảo vệ')):
@@ -772,7 +772,9 @@ def download(streams,part,report,cancel,paused,pool):
         if markers:
             index=sum(map(len,streams[:i]))+n+1
             diagnostic(code='protection_marker',markers=markers,part=index,totalParts=total,stream=i+1)
-            raise ProtectionMarker(f'Nghi ngờ dấu hiệu bảo vệ ở phần {index}/{total} (chưa xác nhận DRM). Xuất báo cáo TXT để kiểm tra.',track=track,part=n+1)
+            raise ProtectionMarker(f'Nghi ngờ dấu hiệu bảo vệ ở phần {index}/{total} (chưa xác nhận DRM). Xuất báo cáo TXT để kiểm tra.',
+                                   # Bytes that look like a mark in an unknown container prove nothing.
+                                   None if b[4:8] in TOP else 'ERR_PROTECTION_UNCONFIRMED',track=track,part=n+1)
         size=sum(s for _,s in part.tracks)+len(b)
         require(shutil.disk_usage(part.folder).free>size+len(b)+32*1024**2,'Thiếu dung lượng','ERR_DISK_FULL')
         part.append(i,b)
@@ -800,7 +802,7 @@ def download(streams,part,report,cancel,paused,pool):
     transfer(streams,[n for n,_ in part.tracks],pool,cancel,paused,meter.add,write,tick)
 
 LOCAL=['-protocol_whitelist','file','-format_whitelist','mov,mpegts,aac,mp3,ac3,eac3,ogg,flac,wav,matroska,webm']
-FIELDS='stream=codec_type,codec_name,width,height,start_time,duration:stream_disposition=attached_pic:format=duration'
+FIELDS='stream=codec_type,codec_name,width,height,r_frame_rate,start_time,duration:stream_disposition=attached_pic:stream_tags=language:format=duration'
 # Codecs that FFmpeg can copy into MP4 without transcoding.
 MP4={'video':{'h264','hevc','av1','vp9','mpeg4','mpeg2video','mpeg1video'},
      'audio':{'aac','mp3','mp2','ac3','eac3','opus','flac','alac','dts'}}
@@ -968,6 +970,21 @@ def pairs(paths,cancel=lambda:False):
             why='thiếu tệp tiếng cùng tên' if not audios else 'thiếu tệp hình cùng tên' if not videos else 'có nhiều tệp cùng tên, hãy chọn riêng từng cặp'
             left+=[(p,why) for p in group]
     return found,left
+
+def facts(path,cancel=lambda:False):
+    """What FFprobe says about a file: (short text, language or '')."""
+    kinds,seconds=probe(path,cancel)
+    video,audio=kinds.get('video'),kinds.get('audio');text=[]
+    if video:
+        text.append(f"{video.get('width')}×{video.get('height')}")
+        top,_,low=video.get('r_frame_rate','0/1').partition('/')
+        rate=number(top)/(number(low) or 1)
+        if 0<rate<=240:
+            text.append(f'{rate:g} FPS' if rate==int(rate) else f'{rate:.2f} FPS')
+    text+=[s['codec_name'].upper() for s in (video,audio) if s]
+    language=next((l for s in (audio,video) if s and (l:=s.get('tags',{}).get('language','')) not in ('','und')),'')
+    text.append(f'{int(seconds)//60:02d}:{int(seconds)%60:02d}')
+    return ' · '.join(text+([language] if language else [])),language
 
 def mismatch(video,audio,cancel=lambda:False):
     """Seconds by which two files differ in length, or 0 when that is acceptable."""

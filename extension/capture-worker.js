@@ -64,6 +64,8 @@
         const tab = await chrome.tabs.get(id);
         if (!/^https?:/.test(tab.url) || tab.status === "loading")
           throw Error("Hãy mở lại từ tab video đã tải xong.");
+        if (providerOf(tab.url))
+          throw Error(messages.ERR_PROVIDER_OFFICIAL_OFFLINE_ONLY);
         await S.set({
           recordTarget: {
             id,
@@ -78,10 +80,15 @@
           func: () => [
             Math.round(innerWidth * devicePixelRatio),
             Math.round(innerHeight * devicePixelRatio),
-            [...document.querySelectorAll("video")].some((v) => !!v.mediaKeys),
           ],
         });
-        if (size[2]) throw Error("Nội dung được bảo vệ.");
+        // The recorded picture includes every frame, so look in all of them.
+        const guarded = await chrome.scripting.executeScript({
+          target: { tabId: id, allFrames: true },
+          func: () =>
+            [...document.querySelectorAll("video")].some((v) => !!v.mediaKeys),
+        });
+        if (guarded.some((f) => f.result)) throw Error("Nội dung được bảo vệ.");
         if (element) {
           await chrome.tabs.update(id, { muted: true });
           await chrome.scripting.executeScript({

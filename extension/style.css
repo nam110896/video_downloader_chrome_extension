@@ -402,3 +402,8 @@ summary::before {
 [open] > summary::before {
   content: "▾  ";
 }
+article h2 {
+  font-size: 15px;
+  margin: 0;
+  text-wrap: balance;
+}
