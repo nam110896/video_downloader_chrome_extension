@@ -1,4 +1,5 @@
 // Real Chromium: qualities, an HTML <track> and an HLS subtitle saved to disk.
+const { workerOf } = require("./worker.cjs");
 const { chromium } = require("playwright"),
   fs = require("fs"),
   os = require("os"),
@@ -52,9 +53,7 @@ const { chromium } = require("playwright"),
         "--load-extension=" + ext,
       ],
     });
-    const sw =
-      ctx.serviceWorkers()[0] ||
-      (await ctx.waitForEvent("serviceworker", { timeout: 12000 }));
+    const sw = await workerOf(ctx);
     await sw.evaluate(() => typeof detect);
     // The Companion registers this ID without asking the user for it.
     const main = fs.readFileSync(

@@ -24,7 +24,8 @@
       alive();
       const res = await fetch(file.url, {
         headers: { Range: `bytes=${from}-${to}` },
-        credentials: "include",
+        // Only Google Drive needs the sign-in of the browser.
+        credentials: file.signedIn ? "include" : "omit",
         cache: "no-store",
         referrerPolicy: "no-referrer",
         signal: stop.signal,

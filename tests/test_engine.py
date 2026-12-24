@@ -118,13 +118,77 @@ class Tests(unittest.TestCase):
             h.send_response(int(h.path[1:]));h.send_header('Content-Length','0');h.end_headers()
         seen=self.serve(reply)
         for code in (401,403):
-            with self.assertRaisesRegex(e.Problem,f'Máy chủ từ chối .HTTP {code}.*nhà cung cấp'):
+            with self.assertRaisesRegex(e.Refused,f'HTTP {code}.*Chưa xác định được nguyên nhân') as caught:
                 e.get(f'http://example.org/{code}')
+            self.assertEqual(caught.exception.code,f'ERR_HTTP_{code}')
         self.assertEqual([p for p,_,_ in seen],['/401','/403'])
         self.assertFalse({'cookie','referer','origin','authorization'}&{k.lower() for _,_,h in seen for k in h})
+        # Its own name, not the name of a browser.
+        self.assertEqual({h['User-Agent'] for _,_,h in seen},{'VideoStreamDownloader (Windows Companion)'})
         with self.assertRaises(e.Problem):
             e.get('http://example.org/503')
         self.assertEqual(len(seen),2+e.ATTEMPTS)
+
+    def test_evidence(self):
+        """A cause is named only when the server or the address states it."""
+        headers={};body=[b'']
+        def reply(h):
+            h.send_response(int(urlsplit(h.path).path.split('/')[1]))
+            for item in headers.items():h.send_header(*item)
+            h.send_header('Content-Length',str(len(body[0])));h.end_headers();h.wfile.write(body[0])
+        seen=self.serve(reply)
+        def ask(path,data=b'',**more):
+            headers.clear();headers.update({k.replace('_','-'):v for k,v in more.items()});body[0]=data
+            seen.clear()
+            with self.assertRaises(e.Refused) as caught:
+                e.get('http://example.org/'+path)
+            error=caught.exception
+            self.assertNotIn('SECRET',str(error)+str(error.detail))
+            return error.code,error.detail.get('reason'),error.detail,len(seen)
+        self.assertEqual(ask('403/a')[:2],('ERR_HTTP_403',None))
+        self.assertEqual(ask('403/a',b'<html>SECRET',Content_Type='text/html; charset=x')[2]['mime'],'text/html')
+        self.assertEqual(ask('403/a',Content_Type='x/SECRET')[2]['mime'],'other')
+        self.assertEqual(ask('403/a',cf_mitigated='challenge')[:2],('ERR_ACCESS_DENIED','challenge'))
+        self.assertEqual(ask('401/a')[:2],('ERR_HTTP_401',None))
+        self.assertEqual(ask('401/a',WWW_Authenticate='Basic')[:2],('ERR_ACCESS_DENIED','login'))
+        self.assertEqual(ask('403/a',b'<Error><Code>AccessDenied</Code><Message>Request has expired</Message>')[0],'ERR_URL_EXPIRED')
+        self.assertEqual(ask('410/a')[0],'ERR_UNKNOWN_HTTP_FAILURE')
+        import base64
+        jwt=lambda exp:'eyJhIjoxfQ.'+base64.urlsafe_b64encode(json.dumps(dict(exp=exp,s='SECRET')).encode()).decode().rstrip('=')+'.c2ln'
+        now=int(time.time())
+        for query,old in ((f'exp={now-9}',1),(f'exp={now+99}',0),(f'hdnts=st=1~exp={now-9}~acl=*',1),(f't={jwt(now-9)}',1),(f't={jwt(now+99)}',0),
+                          ('t=eyJx.eyJ.x',0),('X-Amz-Date=20200101T000000Z&X-Amz-Expires=3600',1),
+                          (time.strftime('X-Amz-Date=%Y%m%dT%H%M%SZ&X-Amz-Expires=3600',time.gmtime()),0),('id=1500000000',0)):
+            self.assertEqual(ask('403/a?'+query)[0],'ERR_URL_EXPIRED' if old else 'ERR_HTTP_403',query)
+        # Refusals are asked once. Only temporary errors are repeated, within limits.
+        for status,times in ((401,1),(403,1),(404,1),(501,1),(429,e.ATTEMPTS),(503,e.ATTEMPTS)):
+            self.assertEqual(ask(f'{status}/a')[3],times,status)
+        e.Pool.pause.reset_mock();ask('503/a',Retry_After='45')
+        self.assertEqual({c.args[0] for c in e.Pool.pause.call_args_list},{45})
+        code,_,detail,times=ask('429/a',Retry_After='900')
+        self.assertEqual((code,detail['wait'],times),('ERR_HTTP_429',900,1))
+        self.assertEqual(e.retry_after('Wed, 21 Oct 2015 07:28:00 GMT'),0)
+        self.assertGreater(e.retry_after('Fri, 01 Jan 2100 00:00:00 GMT'),1e9)
+        self.assertEqual(e.retry_after('soon'),0)
+
+    def test_urls(self):
+        """The query is sent as given, and names are escaped as a browser does."""
+        def reply(h):
+            h.send_response(200);h.send_header('Content-Length','2');h.end_headers();h.wfile.write(b'ok')
+        seen=self.serve(reply)
+        base='http://example.org/a/b/list.m3u8?token=x%2By%3D%3D&e=1'
+        for path,want in (('s.ts','/a/b/s.ts'),('../s.ts?sig=a%2Fb+c==&x=','/a/s.ts?sig=a%2Fb+c==&x='),('/r;p=1/s.ts','/r;p=1/s.ts'),
+                          ('?n=2','/a/b/list.m3u8?n=2'),('Tập 1.ts?k=é','/a/b/T%E1%BA%ADp%201.ts?k=%C3%A9'),('http://example.org/z%20z.ts#f','/z%20z.ts')):
+            url=e.join(base,path);self.assertTrue(url.isascii());e.get(url)
+            self.assertEqual(seen[-1][0],want)
+        e.get(base);self.assertEqual(seen[-1][0],'/a/b/list.m3u8?token=x%2By%3D%3D&e=1')
+
+    def test_no_answer(self):
+        self.serve(lambda h:None)
+        for error,code,reason in ((TimeoutError(),'ERR_NETWORK_TIMEOUT','timeout'),(ConnectionError(),None,'network')):
+            with patch.object(e,'connect',side_effect=error),self.assertRaises(e.Offline) as caught:
+                e.get('http://example.org/a')
+            self.assertEqual((caught.exception.code,caught.exception.detail),(code,dict(reason=reason,attempts=e.ATTEMPTS)))
 
     def media_server(self,folder,before=lambda h,name:False):
         def reply(h):
@@ -349,23 +413,29 @@ class Tests(unittest.TestCase):
             new=dict(old,url=f'http://example.org/m.m3u8?Expires={int(time.time())+900}&token=SECRET')
             deny=(403,b'')
             cases=[
-                (fail(m_m3u8=(404,b'')),dict(code='ERR_MANIFEST_FETCH',stage='playlist',status=404)),
-                (fail(m_m3u8=(200,b'<html>')),dict(code='ERR_MANIFEST_PARSE',stage='playlist')),
-                (fail(m_m3u8=(302,b'')),dict(code='ERR_REDIRECT_BLOCKED',stage='playlist',status=302)),
-                (fail(m_m3u8=deny),dict(code='ERR_ACCESS_DENIED',stage='playlist',status=403)),
-                (fail(new,m_m3u8=deny),dict(code='ERR_ACCESS_DENIED',stage='playlist',status=403)),
+                (fail(m_m3u8=(404,b'')),dict(code='ERR_HTTP_404',stage='playlist',manifest='first',status=404)),
+                (fail(m_m3u8=(200,b'<html>')),dict(code='ERR_MANIFEST_INVALID',stage='playlist',manifest='first',reason='web_page')),
+                (fail(m_m3u8=(302,b'')),dict(code='ERR_REDIRECT_BLOCKED',stage='playlist',manifest='first',status=302,redirects=1)),
+                (fail(m_m3u8=deny),dict(code='ERR_HTTP_403',stage='playlist',manifest='first',status=403,redirects=0)),
+                (fail(v_m3u8=deny),dict(code='ERR_HTTP_403',stage='playlist',manifest='video',status=403)),
+                (fail(a_m3u8=deny),dict(code='ERR_HTTP_403',stage='playlist',manifest='audio',status=403)),
+                (fail(v1_ts=deny),dict(code='ERR_HTTP_403',stage='segment',status=403,track='video',part=2)),
+                (fail(new,m_m3u8=deny),dict(code='ERR_HTTP_403',stage='playlist',status=403)),
                 (fail(old,m_m3u8=deny),dict(code='ERR_URL_EXPIRED',stage='playlist',status=403)),
                 (fail(dict(self.job(name),quality='9')),dict(code='ERR_QUALITY_NOT_FOUND',stage='playlist')),
                 (fail(m_m3u8=(200,(d/name).read_bytes().replace(b'GROUP-ID="a"',b'GROUP-ID="b"'))),dict(code='ERR_AUDIO_NOT_FOUND',stage='playlist',track='audio')),
                 (fail(v_m3u8=(200,(d/name).read_bytes())),dict(code='ERR_UNSUPPORTED_FORMAT',stage='playlist',reason='nested_master')),
                 (fail(v_m3u8=(200,b'#EXTM3U\n#EXT-X-DISCONTINUITY\nv0.ts\n#EXT-X-ENDLIST')),dict(code='ERR_UNSUPPORTED_FORMAT',stage='playlist',reason='discontinuity')),
-                (fail(v1_ts=(404,b'')),dict(code='ERR_VIDEO_DOWNLOAD',stage='segment',status=404,track='video',part=2)),
-                (fail(a1_ts=(404,b'')),dict(code='ERR_AUDIO_DOWNLOAD',stage='segment',status=404,track='audio',part=2)),
-                (fail(v1_ts=(503,b'')),dict(code='ERR_VIDEO_DOWNLOAD',stage='segment',reason='network',track='video',part=2)),
+                (fail(v1_ts=(404,b'')),dict(code='ERR_HTTP_404',stage='segment',status=404,track='video',part=2)),
+                (fail(a1_ts=(404,b'')),dict(code='ERR_HTTP_404',stage='segment',status=404,track='audio',part=2)),
+                (fail(v1_ts=(503,b'')),dict(code='ERR_HTTP_5XX',stage='segment',status=503,track='video',part=2)),
+                (fail(m_m3u8=(429,b'')),dict(code='ERR_HTTP_429',stage='playlist',status=429,attempts=e.ATTEMPTS)),
+                (fail(m_m3u8=(200,b'#EXTM3U\nv.ts')),dict(code='ERR_UNSUPPORTED_FORMAT',stage='playlist',reason='live')),
+                (fail(m_m3u8=(200,b'#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1')),dict(code='ERR_MANIFEST_PARSE_FAILED',stage='playlist',manifest='first')),
                 (fail(v0_ts=(200,b'#EXTM3U\n')),dict(code='ERR_VIDEO_DOWNLOAD',stage='segment',reason='not_media',track='video',part=1)),
             ]
             for got,want in cases:
-                self.assertEqual(got,want)
+                self.assertEqual({k:got.get(k) for k in want},want)
             shutil.rmtree(out);out.mkdir()
             # Swapped tracks and unreadable data are found before the merge.
             sound=(d/'a.m3u8').read_bytes()
@@ -424,8 +494,8 @@ class Tests(unittest.TestCase):
             while data:
                 n=struct.unpack('<I',data[:4])[0];sent.append(json.loads(data[4:4+n]));data=data[4+n:]
             last=[m for m in sent if m.get('state')][-1]
-            self.assertEqual((last['state'],last['error']['code'],last['error']['status']),('failed','ERR_VIDEO_DOWNLOAD',404))
-            self.assertIn(dict(step='download',status='failed',code='ERR_VIDEO_DOWNLOAD'),[m.get('step') for m in sent])
+            self.assertEqual((last['state'],last['error']['code'],last['error']['status']),('failed','ERR_HTTP_404',404))
+            self.assertIn(dict(step='download',status='failed',code='ERR_HTTP_404'),[m.get('step') for m in sent])
             self.assertNotIn('SECRET',str(sent));w.close()
 
     def test_drift(self):

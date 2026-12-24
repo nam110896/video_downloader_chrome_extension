@@ -1,4 +1,5 @@
 // Linux integration, disposable profile and generated video with freedesktop test speech.
+const { workerOf } = require("./worker.cjs");
 const { chromium } = require("playwright"),
   fs = require("fs"),
   assert = require("node:assert/strict"),
@@ -136,8 +137,7 @@ function check(file, width, height) {
   });
   let ui;
   try {
-    const worker =
-      ctx.serviceWorkers()[0] || (await ctx.waitForEvent("serviceworker"));
+    const worker = await workerOf(ctx);
     const tab = ctx.pages()[0];
     await tab.goto("http://127.0.0.1:" + server.address().port);
     await tab.bringToFront();

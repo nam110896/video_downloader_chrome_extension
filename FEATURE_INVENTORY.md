@@ -1,4 +1,4 @@
-# Danh sách chức năng, bản 1.12.0
+# Danh sách chức năng, bản 1.14.0
 
 Đối chiếu với bản 1.9.0 (commit `a0c48de`). Mọi chức năng cũ được giữ. "Hoạt động" nghĩa là kiểm thử ghi ở cột cuối đã chạy đạt với mẫu tự tạo trên Linux. Mục có "(CI)" chạy trên GitHub Actions. Không có dòng nào là cam kết tương thích với một trang web cụ thể.
 
@@ -49,6 +49,9 @@ Tên `test_*` nằm trong `tests/test_engine.py`. Tên còn lại là tệp tron
 - Trang Netflix thật. Kiểm thử dùng trang giả lập có cùng tên máy chủ trong trình duyệt riêng, không kết nối ra ngoài.
 - Trình phát có khóa đặt trong Shadow DOM hoặc trang chặn quyền chèn mã.
 | **Mới 1.12.0:** Google Drive: danh sách chất lượng, tệp gốc, chỉ tiếng, quyền tải | extension/drive*.js | Hoạt động | drive, drive-browser (trang giả lập) |
+| **Mới 1.14.0:** icon góc phải có tên và tiến trình, tải trọn tệp Facebook rồi ghép tiếng | extension/discover.js, suggest.js, adapters.js, drive.js | Hoạt động | discover-browser, drive-browser (trang giả lập) |
+| **Mới 1.13.0:** mã lỗi HTTP theo bằng chứng, thử lại có giới hạn, báo cáo chẩn đoán an toàn | companion/engine.py, extension/shared.js, analysis.js, tasks.js, panel.js | Hoạt động | http, popup, test_engine (máy chủ giả lập) |
+| **Mới 1.12.1:** bốn trạng thái quyền tải Drive, lỗi kỹ thuật tách khỏi lỗi quyền | extension/drive-formats.js, drive.js, ui.js | Hoạt động | drive, drive-browser (trang giả lập) |
 | **Mới 1.12.0:** tải theo đoạn và ghép tự động | extension/pieces.js, drive.js, companion/main.py | Hoạt động | drive-browser, test_join |
 | **Mới 1.12.0:** tệp TXT danh sách link, Copy link | extension/links.js, ui.js, setup.js | Hoạt động | drive, drive-browser |
 | **Mới 1.12.0:** tên bài Facebook, xem thử trong popup | extension/adapters.js, suggest.js, ui.js | Hoạt động | drive, drive-browser (trang giả lập) |

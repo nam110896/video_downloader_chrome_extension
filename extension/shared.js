@@ -16,8 +16,13 @@ const messages = {
     "Tải không thành công nhưng chưa rõ nguyên nhân. Lưu báo cáo lỗi trong Trợ giúp, rồi thử lại.",
   ERR_MANIFEST_FETCH:
     "Không tải được playlist. Phát lại video để làm mới nguồn rồi thử lại.",
+  // Sent by Companions before 1.13.
   ERR_MANIFEST_PARSE:
     "Không hiểu nội dung playlist. Phát lại video hoặc chọn nguồn khác.",
+  ERR_MANIFEST_PARSE_FAILED:
+    "Đã nhận playlist nhưng không hiểu nội dung. Phát lại video hoặc chọn nguồn khác.",
+  ERR_MANIFEST_INVALID:
+    "Máy chủ trả về nội dung không phải playlist. Tải lại trang, phát video rồi quét lại.",
   ERR_QUALITY_NOT_FOUND:
     "Playlist không còn chất lượng đã chọn. Bấm Đọc lại rồi chọn lại.",
   ERR_AUDIO_NOT_FOUND:
@@ -51,7 +56,7 @@ const messages = {
   ERR_CHROME_DOWNLOAD_INTERRUPTED:
     "Chrome ngắt lượt tải. Kiểm tra mạng và mục Đã tải rồi thử lại.",
   ERR_REDIRECT_BLOCKED:
-    "Máy chủ chuyển hướng sang địa chỉ khác. Companion không đi theo để bảo vệ máy. Chọn nguồn khác.",
+    "Máy chủ chuyển hướng sang địa chỉ khác. Ứng dụng không đi theo để bảo vệ máy. Chọn nguồn khác.",
   ERR_URL_EXPIRED:
     "Liên kết đã hết hạn. Tải lại trang, phát video rồi tải ngay từ nguồn mới.",
   ERR_FFMPEG_FAILED:
@@ -64,6 +69,8 @@ const messages = {
     "Không thấy tệp sau khi tải. Kiểm tra phần mềm diệt virus và thư mục Downloads.",
   ERR_OUTPUT_INVALID:
     "Tệp tải về không hợp lệ. Thử lại hoặc chọn chất lượng khác.",
+  ERR_ONLY_A_PIECE:
+    "Nguồn này chỉ là một đoạn của video nên tệp sẽ không mở được. Tải lại trang, phát video rồi thử lại.",
   ERR_OUTPUT_AUDIO_MISSING:
     "Tệp sau khi ghép không có tiếng nên không được lưu. Thử chất lượng khác.",
   ERR_DISK_FULL: "Ổ đĩa không đủ chỗ trống. Giải phóng dung lượng rồi thử lại.",
@@ -71,19 +78,42 @@ const messages = {
     "Không ghi được tệp. Kiểm tra quyền ghi thư mục Downloads rồi thử lại.",
   ERR_NETWORK_TIMEOUT: "Hết thời gian chờ. Kiểm tra mạng và thử lại.",
   ERR_ACCESS_DENIED:
-    "Máy chủ từ chối (HTTP 401/403). Nguồn này cần phiên truy cập của trang nên tiện ích không tải được. Hãy dùng chức năng tải của nhà cung cấp.",
+    "Máy chủ xác nhận nguồn này bị giới hạn truy cập nên không tải được bằng cách được hỗ trợ.",
+  ERR_HTTP_401:
+    "Máy chủ trả về HTTP 401 cho nguồn này. Chưa xác định được nguyên nhân cụ thể.",
+  ERR_HTTP_403:
+    "Máy chủ từ chối truy cập nguồn (HTTP 403). Chưa xác định được nguyên nhân cụ thể.",
+  ERR_HTTP_404:
+    "Máy chủ không tìm thấy nguồn (HTTP 404). Tải lại trang, phát video rồi quét lại.",
+  ERR_HTTP_429:
+    "Máy chủ báo quá nhiều yêu cầu (HTTP 429). Đợi một lúc rồi thử lại.",
+  ERR_HTTP_5XX: "Máy chủ của nguồn đang lỗi (HTTP 5xx). Hãy thử lại sau.",
+  ERR_UNKNOWN_HTTP_FAILURE:
+    "Máy chủ trả về mã HTTP không mong đợi. Lưu báo cáo để kiểm tra.",
   ERR_NETWORK: "Không đọc được nguồn. Phát lại video để làm mới liên kết.",
   ERR_STORAGE_FAILED:
     "Không truy cập được bộ nhớ. Xóa danh sách cũ rồi thử lại.",
   ERR_COMPANION_UPDATE:
-    "Companion đang dùng là bản cũ. Hãy thay thư mục Windows bằng bản trong gói Full 1.12.0.",
+    "Companion đang dùng là bản cũ. Hãy thay thư mục Windows bằng bản trong gói Full 1.14.0.",
   ERR_COMPANION_DISCONNECTED:
     "Chưa kết nối Companion. Mở Windows\\Companion.exe, phần mềm sẽ tự kết nối.",
   ERR_INVALID_MEDIA_URL: "Nguồn không còn hợp lệ. Quét lại tab đang phát.",
   ERR_BUSY: "Tác vụ đang chạy. Đợi hoàn tất hoặc hủy trước khi tải lại.",
   ERR_COPY: "Không sao chép được. Kiểm tra quyền clipboard.",
   ERR_DRIVE_DENIED:
-    "Google không cho tài khoản này tải tệp. Chủ tệp đã tắt quyền tải xuống hoặc chưa chia sẻ cho bạn. Hãy xin chủ tệp mở quyền tải.",
+    "Chủ tệp đã tắt quyền tải xuống, nên tiện ích không tải tệp này. Hãy xin chủ tệp mở quyền tải.",
+  ERR_DRIVE_ACCESS:
+    "Tài khoản Google đang dùng chưa được chia sẻ tệp này. Hãy đổi sang tài khoản được chia sẻ hoặc xin quyền truy cập.",
+  ERR_DRIVE_UNKNOWN:
+    "Chưa rõ quyền tải: Google không nói tệp được tải hay bị chặn. Hãy bấm Kiểm tra lại hoặc mở tệp trong Drive.",
+  ERR_DRIVE_CHECK:
+    "Chưa hỏi được Google vì lỗi mạng hoặc máy chủ. Đây không phải lỗi quyền tải. Hãy bấm Kiểm tra lại.",
+  ERR_DRIVE_MISSING:
+    "Google không tìm thấy tệp. Tệp có thể đã bị xóa hoặc đổi link. Hãy mở lại tệp trong Drive.",
+  ERR_DRIVE_UNSUPPORTED:
+    "Google cho tải tệp này, nhưng đây không phải video nên tiện ích không hỗ trợ. Hãy tải trong Google Drive.",
+  ERR_DRIVE_LINK:
+    "Google từ chối link của chất lượng này. Quyền tải tệp vẫn còn. Hãy tải lại trang Drive rồi thử lại, hoặc chọn Tệp gốc.",
   ERR_DRIVE_QUOTA:
     "Google báo tệp này đã hết lượt tải. Hãy thử lại sau vài giờ.",
   ERR_DRIVE_LOGIN:
@@ -96,12 +126,59 @@ function problem(e) {
   if (e?.name === "TimeoutError") return "ERR_NETWORK_TIMEOUT";
   if (/mã hóa|bảo vệ|ContentProtection/.test(t)) return "ERR_DRM_PROTECTED";
   if (/cancel/i.test(t)) return "ERR_CANCELLED";
-  if (/^HTTP 40[13]\b/.test(t)) return "ERR_ACCESS_DENIED";
+  const status = Number(t.match(/^HTTP (\d{3})\b/)?.[1]);
+  if (status) return httpCode(status);
   if (/HTTP|fetch|network/i.test(t)) return "ERR_NETWORK";
   return "ERR_UNSUPPORTED_FORMAT";
 }
-function describe(code) {
-  return (messages[code] || messages.ERR_DOWNLOAD_FAILED) + " · " + code;
+function httpCode(status) {
+  if (status >= 500) return "ERR_HTTP_5XX";
+  return [401, 403, 404, 429].includes(status)
+    ? "ERR_HTTP_" + status
+    : "ERR_UNKNOWN_HTTP_FAILURE";
+}
+// Another request for the same address would only be refused again.
+const refused = (code) =>
+  ["ERR_ACCESS_DENIED", "ERR_HTTP_401", "ERR_HTTP_403"].includes(code);
+// Whether the address itself states an expiry time that has passed.
+function pastExpiry(address) {
+  const text = address.split("#")[0];
+  const ends = [];
+  const plain = text.match(
+    /[/?&=~](?:expires?|exp)[=/](\d{10})(?=[/&~?]|$)/i,
+  )?.[1];
+  if (plain) ends.push(plain * 1000);
+  const start = text.match(
+    /[?&]X-Amz-Date=(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z(?=&|$)/,
+  );
+  const length = text.match(/[?&]X-Amz-Expires=(\d{1,7})(?=&|$)/)?.[1];
+  if (start && length) {
+    const [y, mo, ...rest] = start.slice(1).map(Number);
+    ends.push(Date.UTC(y, mo - 1, ...rest) + length * 1000);
+  }
+  // Only the time is read from a token. It is not checked, kept or sent.
+  for (const [, body] of text.matchAll(/eyJ[\w-]*\.([\w-]{2,8192})\.[\w-]+/g))
+    try {
+      const { exp } = JSON.parse(
+        atob(body.replace(/-/g, "+").replace(/_/g, "/")),
+      );
+      if (Number.isSafeInteger(exp)) ends.push(exp * 1000);
+    } catch {
+      // Not a token.
+    }
+  return ends.length > 0 && Math.min(...ends) < Date.now();
+}
+// With a known stage, say what was refused.
+const TARGETS = {
+  playlist: "playlist",
+  segment: "đoạn media",
+  download: "tệp",
+};
+function describe(code, failure) {
+  let text = messages[code] || messages.ERR_DOWNLOAD_FAILED;
+  if (code === "ERR_HTTP_403" && Object.hasOwn(TARGETS, failure?.stage || ""))
+    text = text.replace("nguồn", TARGETS[failure.stage]);
+  return text + " · " + code;
 }
 const labels = {
   queued: "Đang chờ",

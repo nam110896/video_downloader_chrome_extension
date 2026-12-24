@@ -2,11 +2,6 @@
 // whether this account may download it, and saves the chosen version.
 const DRIVE_PAGE = /^(drive|docs)\.google\.com$/;
 const VIDEO_NAME = /\.(mp4|m4v|mov|mkv|webm|avi|flv|wmv|3gp|mpe?g|ts)$/i;
-const DRIVE_ERRORS = {
-  denied: "ERR_DRIVE_DENIED",
-  quota: "ERR_DRIVE_QUOTA",
-  login: "ERR_DRIVE_LOGIN",
-};
 const hostOf = (url) => {
   try {
     return new URL(url).hostname;
@@ -41,7 +36,10 @@ function driveFound(m, s) {
       streams: list,
       duration: whole(duration, 1e7) ? duration : 0,
       // Several Google accounts can be signed in. Use the one of the page.
-      user: from.map((u) => u.match(/\/u\/(\d{1,2})\//)?.[1]).find(Boolean),
+      user: from
+        .map((u) => u.match(/\/u\/(\d{1,2})\/|[?&]authuser=(\d{1,2})\b/))
+        .map((v) => v?.[1] || v?.[2])
+        .find(Boolean),
       key: from
         .filter((u) => u.includes(m.id))
         .map((u) => u.match(/[?&]resourcekey=([\w-]{1,100})/)?.[1])
@@ -68,7 +66,7 @@ const plain = (html) =>
     .trim();
 const attribute = (tag, name) =>
   plain(tag.match(new RegExp("\\s" + name + '="([^"]*)"', "i"))?.[1] || "");
-function readDrivePage(html, address) {
+function readDrivePage(html, address, status = 200) {
   const row = html.match(
     /class="uc-name-size"[^>]*>\s*<a[^>]*>([^<]*)<\/a>\s*\(([\d.,]+)\s*([KMGT]?)/,
   );
@@ -95,18 +93,38 @@ function readDrivePage(html, address) {
       url.protocol === "https:" &&
       /^(drive\.usercontent|drive|docs)\.google\.com$/.test(url.hostname)
     )
-      return { ...about, state: "open", url: url.href, unscanned: true };
+      return {
+        ...about,
+        state: DRIVE.ALLOWED,
+        url: url.href,
+        unscanned: true,
+      };
   }
-  const why = ["uc-error-caption", "uc-error-subcaption"]
+  const title = plain(html.match(/<title>([^<]*)/i)?.[1] || "");
+  const note = ["uc-error-caption", "uc-error-subcaption"]
     .map((c) => html.match(new RegExp(`class="${c}"[^>]*>([\\s\\S]*?)</p>`)))
     .map((v) => (v ? plain(v[1]) : ""))
     .filter(Boolean)
     .join(" ");
-  return {
+  const is = (state, error) => ({
     ...about,
-    state: /<title>[^<]*quota/i.test(html) ? "quota" : "denied",
-    note: why.slice(0, 300),
-  };
+    state,
+    error,
+    ...(status >= 400 && { status }),
+    note: note.slice(0, 300),
+  });
+  const says = (re) => re.test(title + " " + note);
+  if (says(/quota|too many users|quá nhiều người/i))
+    return is(DRIVE.RESTRICTED, "ERR_DRIVE_QUOTA");
+  if (status === 401) return is(DRIVE.AUTH, "ERR_DRIVE_LOGIN");
+  if (says(/need (access|permission)|request access|cần (có )?quyền truy cập/i))
+    return is(DRIVE.AUTH, "ERR_DRIVE_ACCESS");
+  // Only words of Google about the owner or the permission are a refusal.
+  if (/\bowner\b|permission|chủ sở hữu|chủ tệp|quyền tải/i.test(note))
+    return is(DRIVE.RESTRICTED, "ERR_DRIVE_DENIED");
+  if (status === 404 || status === 410)
+    return is(DRIVE.UNKNOWN, "ERR_DRIVE_MISSING");
+  return is(DRIVE.UNKNOWN, "ERR_DRIVE_UNKNOWN");
 }
 function headerName(value) {
   const wide = value.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
@@ -117,14 +135,10 @@ function headerName(value) {
   }
   return (value.match(/filename="([^"]*)"/i)?.[1] || "").slice(0, 200);
 }
-async function askDrive({ id, user, key }) {
-  const url = new URL("https://drive.google.com/uc");
-  url.search = new URLSearchParams({
-    export: "download",
-    id,
-    ...(user && { authuser: user }),
-    ...(key && { resourcekey: key }),
-  });
+// Files that are certainly no video. Anything unclear is left to the user.
+const NO_VIDEO = /^(text|image)\/|\/(pdf|zip|msword)\b|officedocument/i;
+async function askOnce(file) {
+  const url = driveAddress("download", file);
   const res = await fetch(url, {
     credentials: "include",
     cache: "no-store",
@@ -135,18 +149,26 @@ async function askDrive({ id, user, key }) {
     end.protocol === "https:" &&
     /(^|\.)(google\.com|googleusercontent\.com)$/.test(end.hostname);
   const how = res.headers.get("content-disposition") || "";
-  if (res.ok && mine && /^attachment/i.test(how)) {
+  const type = res.headers.get("content-type") || "";
+  if (
+    res.ok &&
+    mine &&
+    (/^attachment/i.test(how) || /^(video|audio)\//i.test(type))
+  ) {
     await res.body?.cancel();
+    const name = headerName(how);
     return {
-      state: "open",
+      state: DRIVE.ALLOWED,
+      ...(NO_VIDEO.test(type) &&
+        !VIDEO_NAME.test(name) && { error: "ERR_DRIVE_UNSUPPORTED" }),
       url: end.href,
-      name: headerName(how),
+      name,
       size: Number(res.headers.get("content-length")) || 0,
     };
   }
   if (end.hostname === "accounts.google.com") {
     await res.body?.cancel();
-    return { state: "login" };
+    return { state: DRIVE.AUTH, error: "ERR_DRIVE_LOGIN" };
   }
   if (res.status >= 500 || res.status === 429)
     throw Error("HTTP " + res.status);
@@ -159,7 +181,27 @@ async function askDrive({ id, user, key }) {
     html += decoder.decode(value, { stream: true });
   }
   await reader.cancel();
-  return mine ? readDrivePage(html, end) : { state: "denied" };
+  return mine
+    ? readDrivePage(html, end, res.status)
+    : { state: DRIVE.UNKNOWN, error: "ERR_DRIVE_UNKNOWN" };
+}
+// A network or server failure says nothing about the permission.
+async function askDrive(file) {
+  for (let again = true; ; again = false)
+    try {
+      return await askOnce(file);
+    } catch (e) {
+      if (again && e?.name !== "TimeoutError") {
+        await pause(1000);
+        continue;
+      }
+      const status = Number(String(e?.message).match(/^HTTP (\d{3})$/)?.[1]);
+      return {
+        state: DRIVE.UNKNOWN,
+        error: "ERR_DRIVE_CHECK",
+        ...(status && { status }),
+      };
+    }
 }
 async function checkDrive(x, tab) {
   const { url, ...access } = await askDrive(x.drive);
@@ -203,8 +245,8 @@ const discard = (ids) =>
   );
 async function startDrive(key, x, m) {
   const access = await checkDrive(x, m.tab);
-  if (access.state !== "open")
-    throw Error(DRIVE_ERRORS[access.state] || "ERR_DRIVE_DENIED");
+  const { ready, error } = driveAccess(access);
+  if (!ready) throw Error(error);
   const wanted = m.title || access.name || x.name || "Google Drive";
   const title = movieTitle(String(wanted).trim().replace(VIDEO_NAME, ""));
   if (["original", "auto", undefined].includes(m.quality)) {
@@ -234,6 +276,20 @@ async function startDrive(key, x, m) {
     warn("ERR_STORAGE_FAILED"),
   );
 }
+// Picture and sound of a post are two files. Read both, then join them.
+function startPair(key, x, m, title, sound) {
+  if (transfers.size >= 3) throw Error("ERR_BUSY");
+  const part = (item, kind, ext) => {
+    const { lines, expires } = mediaTag(item.url);
+    return { url: item.url, kind, ext, height: lines, expires };
+  };
+  const parts = [part(x, "video", "mp4"), part(sound, "audio", "m4a")];
+  const transfer = { task: crypto.randomUUID(), cancelled: false };
+  transfers.set(key, transfer);
+  runTransfer(key, x, m, title, parts, transfer).catch(() =>
+    warn("ERR_STORAGE_FAILED"),
+  );
+}
 async function runTransfer(key, x, m, title, parts, transfer) {
   const { task } = transfer;
   const saved = [];
@@ -252,6 +308,7 @@ async function runTransfer(key, x, m, title, parts, transfer) {
         files: parts.map((p) => ({
           url: p.url,
           track: p.kind === "audio" ? "audio" : "video",
+          signedIn: !!x.drive,
         })),
       }).catch(() => reject(Error("ERR_DOWNLOAD_FAILED")));
     });
@@ -312,6 +369,9 @@ async function runTransfer(key, x, m, title, parts, transfer) {
       parts.some((p) => p.expires && p.expires < Date.now())
     )
       code = "ERR_URL_EXPIRED";
+    // Google allowed the file, so this is about the link of one version.
+    else if (code === "ERR_ACCESS_DENIED")
+      code = x.drive ? "ERR_DRIVE_LINK" : httpCode(failure.status);
     if (code === "ERR_CANCELLED") await discard(saved);
     await update(key, code === "ERR_CANCELLED" ? "cancelled" : "failed", {
       error: code,

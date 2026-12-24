@@ -133,6 +133,32 @@ const { chromium } = require("playwright"),
       failed,
       /Giai đoạn: Tải dữ liệu · track hình · đoạn 5 · HTTP 404/,
     );
+    // A refusal: what happened, where, and no guess about the cause.
+    const denied = await page.evaluate(() => {
+      jobs["1"] = {
+        state: "failed",
+        native: true,
+        task: "0a1b2c3d-0000-4000-8000-000000000000",
+        error: "ERR_HTTP_403",
+        failure: {
+          code: "ERR_HTTP_403",
+          stage: "playlist",
+          manifest: "video",
+          status: 403,
+        },
+      };
+      render();
+      return document.querySelector('article[data-id="1"] .status').innerText;
+    });
+    assert.match(
+      denied,
+      /Máy chủ từ chối truy cập playlist \(HTTP 403\)\. Chưa xác định được nguyên nhân cụ thể\./,
+    );
+    assert.match(
+      denied,
+      /Giai đoạn: Đọc playlist · playlist con của hình · HTTP 403 · HLS · Companion \(Python\) · Mã chẩn đoán: 0A1B2C3D/,
+    );
+    assert(!/phiên truy cập|cookie|nhà cung cấp/.test(denied));
     // Audio languages and subtitles. Off by default, and names are only text.
     await page.evaluate(() => {
       const x = items[1];

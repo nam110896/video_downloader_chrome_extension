@@ -396,7 +396,7 @@ function boot() {
       },
       "ERR_CHROME_DOWNLOAD_INTERRUPTED",
     ],
-    [{ state: "interrupted", error: "SERVER_FORBIDDEN" }, "ERR_ACCESS_DENIED"],
+    [{ state: "interrupted", error: "SERVER_FORBIDDEN" }, "ERR_HTTP_403"],
     [{ state: "interrupted", error: "FILE_NO_SPACE" }, "ERR_DISK_FULL"],
     [
       { state: "interrupted", error: "SECRET" },
@@ -499,8 +499,8 @@ function boot() {
   const code = (text) =>
     vm.runInContext("problem(Error(" + JSON.stringify(text) + "))", ctx);
   for (const n of [401, 403])
-    assert.equal(code("HTTP " + n + " · x"), "ERR_ACCESS_DENIED");
-  assert.equal(code("HTTP 404 · x"), "ERR_NETWORK");
+    assert.equal(code("HTTP " + n + " · x"), "ERR_HTTP_" + n);
+  assert.equal(code("HTTP 404 · x"), "ERR_HTTP_404");
   assert.equal((await msg("traceClear")).data.trace, null);
   console.log(
     "Diagnostics, IPv6, iframe response, missing IP, worker restore, redaction and storage failure OK",

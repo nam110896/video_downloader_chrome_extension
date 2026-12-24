@@ -94,6 +94,11 @@ const Suggest = (() => {
       return items.find((x) => x.url.split("#")[0] === src);
     }
     if (!video.blob) return;
+    const tagged = items.filter((x) => {
+      const t = mediaTag(x.url);
+      return t?.video && t.part !== "audio";
+    });
+    if (tagged.length) return matchTag(video, tagged);
     const list = items.filter((x) => stream(x) && !x.group);
     const ids = new Set(video.ids);
     const named = list.filter((x) =>
@@ -111,6 +116,22 @@ const Suggest = (() => {
     if (!alone) return;
     if (list.length === 1) return list[0];
     return first(list.filter((x) => (x.at || 0) >= video.since - 5000));
+  }
+  // Facebook and Instagram: the id in the post, or else the only video of this
+  // length. Of its qualities, the best one.
+  function matchTag(video, items) {
+    const tag = (x) => mediaTag(x.url);
+    const one = (list) =>
+      new Set(list.map((x) => tag(x).video)).size === 1 ? list : null;
+    const list =
+      one(items.filter((x) => video.ids.includes(tag(x).video))) ||
+      one(
+        items.filter(
+          (x) =>
+            tag(x).seconds && Math.abs(tag(x).seconds - video.seconds) < 1.5,
+        ),
+      );
+    return list?.reduce((a, x) => (tag(x).lines >= tag(a).lines ? x : a));
   }
   const first = (list) =>
     list.reduce((a, x) => (!a || (x.at || 0) < (a.at || 0) ? x : a), undefined);
@@ -130,6 +151,7 @@ const Suggest = (() => {
       keys: v.keys === true,
       playing: v.playing === true,
       since: Number(v.since) || 0,
+      seconds: Number(v.seconds) || 0,
       ids: Array.isArray(v.ids) ? v.ids.slice(0, 41).map(String) : [],
       title: typeof v.title === "string" ? v.title.trim().slice(0, 100) : "",
     }));
@@ -144,6 +166,7 @@ const Suggest = (() => {
       return {
         n: v.n,
         id: x?.id,
+        job: jobView(jobs["job:" + x?.id]),
         ...(twin
           ? { state: "UNKNOWN", offer: false }
           : adapter.getDownloadCapability(x, v, jobs["job:" + x?.id])),
@@ -170,6 +193,15 @@ const Suggest = (() => {
     ).catch(() => warn("ERR_STORAGE_FAILED"));
     return answers;
   }
+  // All that a page learns about a download: a word and a number.
+  function jobView(job) {
+    if (!job) return null;
+    const { state, progress } = job;
+    const word = active(state)
+      ? "busy"
+      : { completed: "done", failed: "failed" }[state];
+    return word ? { state: word, progress: Number(progress) || 0 } : null;
+  }
   // Names of posts, so the popup can say what a source is. A video keeps its id
   // when the page asks for another part or quality. Session memory only.
   async function remember(id, list, found, data) {
@@ -181,6 +213,8 @@ const Suggest = (() => {
       const x = found[i];
       if (x && found.filter((y) => y?.id === x.id).length === 1)
         titles[x.id] = v.title;
+      const video = x && !v.src && mediaTag(x.url)?.video;
+      if (video) names[video] ??= v.title;
     });
     const news =
       Object.keys(names).some((k) => data?.names?.[k] !== names[k]) ||

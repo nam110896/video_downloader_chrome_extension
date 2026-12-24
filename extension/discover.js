@@ -172,6 +172,7 @@ if (!globalThis.vsdDiscover) {
       seen: state.seen,
       playing: !v.paused && !v.ended,
       since: state.since,
+      seconds: v.duration,
       ids: state.meta.ids,
       title: state.meta.title,
     };
@@ -211,22 +212,20 @@ if (!globalThis.vsdDiscover) {
       buttons: buttons.size,
     });
     if (!Array.isArray(answer)) return;
-    const offers = new Map(
-      answer.filter((a) => a.offer).map((a) => [a.n, a.id]),
-    );
+    const offers = new Map(answer.filter((a) => a.offer).map((a) => [a.n, a]));
     const current = new Set(list.map(([v]) => v));
     for (const v of [...buttons.keys()]) if (!current.has(v)) removeButton(v);
     for (const [v, s] of list) {
-      const id = offers.get(s.n);
+      const offer = offers.get(s.n);
       if (
-        id &&
+        offer?.id &&
         config?.floating &&
         s.seen &&
         known.get(v) === s &&
         hidden.get(v) !== s.source &&
         (buttons.has(v) || buttons.size < 4)
       )
-        showButton(v, id);
+        showButton(v, offer);
       else removeButton(v);
     }
   }
@@ -239,16 +238,29 @@ if (!globalThis.vsdDiscover) {
       opacity: .88; user-select: none }
     div:hover, div:focus-within { opacity: 1 }
     div[hidden] { display: none }
-    button { all: unset; box-sizing: border-box; cursor: pointer; height: 30px; display: flex;
-      align-items: center; gap: 6px; font: 600 13px/1 system-ui, sans-serif; white-space: nowrap }
-    .get { padding: 0 4px 0 12px }
-    .close { padding: 0 11px 0 7px; font-size: 16px; opacity: .65 }
+    button { all: unset; box-sizing: border-box; cursor: pointer; height: 38px; display: flex;
+      align-items: center; font: 600 13px/1 system-ui, sans-serif; white-space: nowrap }
+    div.right { transform: translateX(-100%) }
+    .get { min-width: 38px; justify-content: center }
+    .text { display: none; max-width: 260px; overflow: hidden; text-overflow: ellipsis;
+      padding: 4px 0 4px 12px }
+    .close { display: none; padding: 0 12px 0 8px; font-size: 16px; opacity: .65 }
     .close:hover { opacity: 1 }
+    div:hover .text, div:focus-within .text, div.say .text { display: block }
+    div:hover .close, div:focus-within .close { display: flex }
     button:focus-visible { outline: 2px solid #419bf3; border-radius: 999px }
-    svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.2;
+    svg { flex: none; width: 36px; height: 36px; fill: none; stroke: currentColor; stroke-width: 2;
       stroke-linecap: round; stroke-linejoin: round }
+    .ring { stroke: #12a37f; stroke-width: 3; stroke-dasharray: 0 100; transform-origin: center;
+      transform: rotate(-90deg); display: none }
+    .busy .ring { display: block }
+    .busy.wait .ring { animation: turn 1.2s linear infinite }
+    .failed { color: #b3261e }
+    @keyframes turn { to { transform: rotate(270deg) } }
+    @media (prefers-reduced-motion: reduce) { .busy.wait .ring { animation: none } }
     @media (prefers-color-scheme: dark) {
-      div { background: #14283a; color: #8ff0d5; border-color: #8ff0d555 } }
+      div { background: #14283a; color: #8ff0d5; border-color: #8ff0d555 }
+      .failed { color: #ffb4ab } }
     @media print { div { display: none } }`;
   function surface() {
     if (!layer) {
@@ -263,30 +275,66 @@ if (!globalThis.vsdDiscover) {
     if (!layer.isConnected) document.documentElement.append(layer);
     return shade;
   }
-  function showButton(video, id) {
+  // A file with an arrow, a tick or an exclamation mark.
+  const FILE = "M12 9.5h8l4 4v13H12zM20 9.5v4h4";
+  const SIGNS = {
+    ready: "M18 16v6.5M15.2 19.8 18 22.6l2.8-2.8",
+    done: "M15 20l2.2 2.2 4-4.4",
+    failed: "M18 16.5v3.7M18 23v.1",
+  };
+  function shape(name, attributes) {
+    const el = document.createElementNS("http://www.w3.org/2000/svg", name);
+    for (const [k, v] of Object.entries(attributes)) el.setAttribute(k, v);
+    return el;
+  }
+  // What the icon says: which video it is, and how far its download is.
+  function describe(video, b) {
+    const title = known.get(video)?.meta?.title || "";
+    const { state = "ready", progress = 0 } = b.job || {};
+    const word = {
+      ready: "Tải video",
+      busy: "Đang tải" + (progress ? " " + Math.round(progress) + "%" : ""),
+      done: "Đã tải xong",
+      failed: "Tải lỗi, bấm để xem",
+    }[state];
+    const text = b.hint || [word, title].filter(Boolean).join(" · ");
+    b.label.textContent = text;
+    b.get.setAttribute("aria-label", text);
+    b.sign.setAttribute("d", SIGNS[state] || SIGNS.ready);
+    b.ring.style.strokeDasharray = (progress || 25) + " 100";
+    for (const [name, on] of Object.entries({
+      busy: state === "busy",
+      wait: !progress,
+      failed: state === "failed",
+      say: !!b.hint,
+    }))
+      b.box.classList.toggle(name, on);
+  }
+  function showButton(video, { id, job }) {
     let b = buttons.get(video);
     if (!b) {
       const box = document.createElement("div");
       box.hidden = true;
       const get = document.createElement("button");
       get.className = "get";
-      const ns = "http://www.w3.org/2000/svg";
-      const icon = document.createElementNS(ns, "svg");
-      icon.setAttribute("viewBox", "0 0 16 16");
-      icon.setAttribute("aria-hidden", "true");
-      const line = document.createElementNS(ns, "path");
-      line.setAttribute("d", "M8 2v8M4.5 6.5 8 10l3.5-3.5M3 13.5h10");
-      icon.append(line);
+      const icon = shape("svg", {
+        viewBox: "0 0 36 36",
+        "aria-hidden": "true",
+      });
+      const ring = shape("circle", { cx: 18, cy: 18, r: 16, pathLength: 100 });
+      ring.setAttribute("class", "ring");
+      const sign = shape("path", {});
+      icon.append(shape("path", { d: FILE }), sign, ring);
       const label = document.createElement("span");
-      label.textContent = "Tải video";
-      get.append(icon, label);
+      label.className = "text";
+      get.append(label, icon);
       const close = document.createElement("button");
       close.className = "close";
       close.textContent = "×";
       close.title = "Ẩn gợi ý cho video này";
       close.setAttribute("aria-label", close.title);
       box.append(get, close);
-      b = { box, label, id, corner: null };
+      b = { box, get, label, sign, ring, id, corner: null };
       const only = (fn) => (e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -303,7 +351,10 @@ if (!globalThis.vsdDiscover) {
       sizes.observe(video);
     }
     b.id = id;
-    choose(video, b);
+    b.job = job;
+    describe(video, b);
+    // An open label must not move while the user reads or presses it.
+    if (!b.corner || !b.box.matches(":hover,:focus-within")) choose(video, b);
   }
   function removeButton(video) {
     const b = buttons.get(video);
@@ -317,9 +368,14 @@ if (!globalThis.vsdDiscover) {
     const title = known.get(video)?.meta?.title || "";
     const ok = await ask({ discover: "open", id: b.id, title });
     if (ok) return;
-    b.label.textContent = "Bấm biểu tượng tiện ích";
-    setTimeout(() => (b.label.textContent = "Tải video"), 4000);
+    b.hint = "Bấm biểu tượng tiện ích";
+    describe(video, b);
+    setTimeout(() => {
+      b.hint = "";
+      describe(video, b);
+    }, 4000);
   }
+  const SIZE = 40;
   const CORNERS = [
     [1, 10],
     [0, 10],
@@ -330,7 +386,7 @@ if (!globalThis.vsdDiscover) {
     const r = video.getBoundingClientRect();
     const [right, down] = corner;
     return {
-      x: right ? r.right - b.box.offsetWidth - 10 : r.left + 10,
+      x: right ? r.right - 10 : r.left + 10,
       y: r.top + down,
     };
   }
@@ -350,12 +406,13 @@ if (!globalThis.vsdDiscover) {
     const self = root.host || video;
     const card =
       adapter.getCard(video) || self.parentElement?.parentElement || self;
-    const w = b.box.offsetWidth;
+    const w = SIZE;
     b.corner =
       CORNERS.find((corner) => {
-        const { x, y } = at(video, b, corner);
+        const { x: edge, y } = at(video, b, corner);
+        const x = corner[0] ? edge - w : edge;
         return [4, w / 2, w - 4].every((dx) => {
-          const el = document.elementFromPoint(x + dx, y + 15);
+          const el = document.elementFromPoint(x + dx, y + w / 2);
           if (!el || !(el === self || el.contains(self) || card.contains(el)))
             return false;
           const control = el.closest(
@@ -372,6 +429,7 @@ if (!globalThis.vsdDiscover) {
     if (!b.corner) return;
     const base = layer.getBoundingClientRect();
     const { x, y } = at(video, b, b.corner);
+    b.box.classList.toggle("right", !!b.corner[0]);
     b.box.style.left = Math.round(x - base.left) + "px";
     b.box.style.top = Math.round(y - base.top) + "px";
   }

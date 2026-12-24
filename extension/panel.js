@@ -72,16 +72,62 @@ function showLive(live) {
     );
   }
 }
+// The latest downloads of this tab, newest first.
+function showTasks(tasks = []) {
+  $("taskFacts").replaceChildren();
+  $("taskFacts").hidden = !tasks.length;
+  for (const t of tasks.slice(-3).reverse()) {
+    const f = t.failure || {};
+    const kind = { master: "playlist chính", media: "playlist đơn" };
+    for (const [name, value] of [
+      ["Mã chẩn đoán", t.diagnosticId],
+      ["Trạng thái", labels[t.state]],
+      ["Giao thức", t.protocol === "direct" ? "Tệp" : t.protocol.toUpperCase()],
+      ["Loại playlist", kind[t.manifest] || t.manifest],
+      ["Nơi tải", BACKENDS[t.backend]],
+      [
+        "Companion",
+        { connected: "Đã kết nối", disconnected: "Mất kết nối" }[t.companion],
+      ],
+      [
+        "Giai đoạn lỗi",
+        t.failedStage &&
+          [PLACES[t.failedStage] || t.failedStage, MANIFESTS[f.manifest]]
+            .filter(Boolean)
+            .join(" · "),
+      ],
+      ["HTTP", t.httpStatus],
+      ["Kiểu nội dung", f.mime],
+      ["Số lần chuyển hướng", t.redirects],
+      ["Thời gian yêu cầu", f.requestMs != null && f.requestMs + " ms"],
+      ["Nhóm lỗi", t.category],
+      ["Thử lại", ADVICE[t.retry]],
+    ])
+      if (value || value === 0) metric(name, value, $("taskFacts"));
+  }
+}
+// Every value already comes from an allowlist. This is a second lock.
+function scrub(text) {
+  return text
+    .replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\s"]+/gi, "[removed]")
+    .replace(/eyJ[\w-]+\.[\w-]+(\.[\w-]+)?/g, "[removed]")
+    .replace(/\bbearer\s+[^\s"]+/gi, "[removed]")
+    .replace(
+      /\b(cookie|authorization|token|session|sig|signature|password|key)=[^\s"&]+/gi,
+      "[removed]",
+    );
+}
 function reportText() {
   return (
     "VIDEO STREAM DOWNLOADER - LIVE DIAGNOSTIC REPORT\n" +
     "All times UTC. URL, host, token, cookies and authorization headers excluded. " +
     "JWT exp is unverified. HTTP counts are observed events, including repeated requests; segment candidates are heuristic. " +
     "Each entry in tasks lists numbered pipeline stages 1-11, the failing stage, fixed error codes, the Chrome interruption reason or FFmpeg exit code, and the output check. A stage that is absent was not reached. " +
+    "ERR_HTTP_* codes state only the answer of the server: the cause is unknown unless reason is set. failure.manifest tells the first playlist from the child playlists. " +
     "No HTTP status means none was observed. Correlation is by playlist host/path within this session, not evidence of single-use tokens. " +
     "Companion events describe the selected parent playlist; child requests have their own stage. A protection_marker_unverified event means a conservative byte-pattern guard stopped processing, not confirmed DRM.\n" +
     "Ask AI to compare player/extension/companion, identify the failing stage, and list missing evidence without assuming DRM or token replay restrictions.\n\n" +
-    JSON.stringify(lastReport, null, 2)
+    scrub(JSON.stringify(lastReport, null, 2))
   );
 }
 const SUGGESTION_STATES = {
@@ -91,8 +137,8 @@ const SUGGESTION_STATES = {
   off_for_site: "Tắt cho trang này",
 };
 const yesNo = (v) => (v === undefined ? "Chưa rõ" : v ? "Có" : "Không");
-function metric(name, value) {
-  const row = add($("metrics"), "div");
+function metric(name, value, parent = $("metrics")) {
+  const row = add(parent, "div");
   add(row, "span", name);
   add(row, "strong", String(value));
 }
@@ -103,6 +149,7 @@ function showReport(d) {
     ...d,
   };
   showLive(d.live);
+  showTasks(d.tasks);
   $("metrics").replaceChildren();
   $("recent").replaceChildren();
   const c = d.trace?.counts || {};

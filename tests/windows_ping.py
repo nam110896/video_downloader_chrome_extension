@@ -3,7 +3,7 @@ import json, struct, subprocess, tempfile, winreg, zipfile
 from pathlib import Path
 
 with tempfile.TemporaryDirectory() as d:
-    with zipfile.ZipFile('release/VideoStreamDownloader-1.12.0-Full-Win64.zip') as z:
+    with zipfile.ZipFile('release/VideoStreamDownloader-1.14.0-Full-Win64.zip') as z:
         z.extractall(d)
     path=Path(d)/'Windows'
     origin='chrome-extension://'+'a'*32+'/'
@@ -16,7 +16,7 @@ with tempfile.TemporaryDirectory() as d:
     assert result.returncode==0, (result.returncode,result.stderr)
     length=struct.unpack('<I',result.stdout[:4])[0]
     assert length==len(result.stdout)-4
-    assert json.loads(result.stdout[4:])==dict(ok=True,progress=True,turbo=True,multi=True,control=True,videoOnly=True,join=True,version='1.12.0')
+    assert json.loads(result.stdout[4:])==dict(ok=True,progress=True,turbo=True,multi=True,control=True,videoOnly=True,join=True,version='1.14.0')
     # One-button setup, without a window.
     subprocess.run([path/'Companion.exe','--connect'],check=True,timeout=40)
     key='Software\\Google\\Chrome\\NativeMessagingHosts\\com.vsd.downloader'

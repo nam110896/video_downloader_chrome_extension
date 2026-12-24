@@ -74,7 +74,7 @@ function textTrack(format, name, lang, uris, extra = {}) {
 }
 function parseHls(text) {
   if (!text.trimStart().startsWith("#EXTM3U"))
-    throw Error("Playlist HLS không hợp lệ");
+    throw Error("ERR_MANIFEST_INVALID");
   if (/^#EXT-X-(SESSION-)?KEY:(?!METHOD=NONE(?:,|$))/im.test(text))
     throw Error("Luồng được bảo vệ hoặc mã hóa");
   const lines = text.split(/\r?\n/).map((l) => l.trim());
@@ -177,7 +177,8 @@ function parseHls(text) {
 function parseDash(text) {
   if (/<!DOCTYPE/i.test(text)) throw Error("XML không hỗ trợ");
   const doc = new DOMParser().parseFromString(text, "application/xml");
-  if (doc.documentElement.localName !== "MPD") throw Error("MPD không hợp lệ");
+  if (doc.documentElement.localName !== "MPD")
+    throw Error("ERR_MANIFEST_INVALID");
   if (doc.getElementsByTagNameNS("*", "ContentProtection").length)
     throw Error("DASH có ContentProtection");
   const variants = [],
@@ -307,16 +308,75 @@ function parseMedia(type, text) {
   r.tracks = r.tracks.map((s) => s.slice(0, 140));
   return r;
 }
-async function readSource(url, observed = () => {}) {
-  const res = await fetch(url, {
-    credentials: "omit",
-    redirect: "error",
-    referrerPolicy: "no-referrer",
-    signal: AbortSignal.timeout(15000),
+const MIMES =
+  "application/vnd.apple.mpegurl application/x-mpegurl audio/mpegurl audio/x-mpegurl application/dash+xml video/mp2t video/mp4 audio/mp4 application/octet-stream application/xml text/xml application/json text/html text/plain other missing".split(
+    " ",
+  );
+// An error with facts for the popup and the report: words from fixed lists and
+// numbers, never an address.
+function requestError(url, stage, started, e, res) {
+  const facts = { backend: "chrome", stage, requestMs: Date.now() - started };
+  if (!res) return Object.assign(e, { failure: facts });
+  if (res.type === "opaqueredirect")
+    return Object.assign(Error("ERR_REDIRECT_BLOCKED"), {
+      failure: { ...facts, redirects: 1 },
+    });
+  const { status } = res;
+  const mime = (res.headers.get("content-type") || "missing")
+    .split(";")[0]
+    .trim()
+    .toLowerCase();
+  const wait = Number(res.headers.get("retry-after")) || 0;
+  Object.assign(facts, {
+    status,
+    redirects: 0,
+    mime: MIMES.includes(mime) ? mime : "other",
+    ...(wait && { wait }),
   });
-  observed(res.status);
-  if (!res.ok)
-    throw Error("HTTP " + res.status + " · Hãy phát lại để lấy nguồn mới.");
+  let text = "HTTP " + status;
+  if ([401, 403, 410].includes(status) && pastExpiry(url))
+    text = "ERR_URL_EXPIRED";
+  else if (
+    [401, 403].includes(status) &&
+    res.headers.get("cf-mitigated") === "challenge"
+  ) {
+    text = "ERR_ACCESS_DENIED";
+    facts.reason = "challenge";
+  } else if (status === 401 && res.headers.get("www-authenticate")) {
+    text = "ERR_ACCESS_DENIED";
+    facts.reason = "login";
+  }
+  return Object.assign(Error(text), { failure: facts });
+}
+// One more try for a lost connection or a busy server. A refusal is final.
+const PASSING = [429, 500, 502, 503, 504];
+async function readSource(url, observed = () => {}) {
+  let res;
+  for (let last = false; ; last = true) {
+    const started = Date.now();
+    let delay = 1000;
+    try {
+      res = await fetch(url, {
+        credentials: "omit",
+        redirect: "manual",
+        referrerPolicy: "no-referrer",
+        signal: AbortSignal.timeout(15000),
+      });
+    } catch (e) {
+      if (last || e?.name === "TimeoutError")
+        throw requestError(url, "playlist", started, e);
+      res = null;
+    }
+    if (res) {
+      observed(res.status);
+      if (res.ok) break;
+      const e = requestError(url, "playlist", started, null, res);
+      delay = Math.max(delay, (e.failure.wait || 0) * 1000);
+      await res.body?.cancel();
+      if (last || !PASSING.includes(res.status) || delay > 10000) throw e;
+    }
+    await new Promise((r) => setTimeout(r, delay));
+  }
   const reader = res.body.getReader(),
     decoder = new TextDecoder();
   let size = 0,
@@ -332,12 +392,15 @@ async function readSource(url, observed = () => {}) {
   }
 }
 async function checkVideo(url) {
+  const started = Date.now();
   const res = await fetch(url, {
     headers: { Range: "bytes=0-1048575" },
-    redirect: "error",
+    redirect: "manual",
     credentials: "omit",
     referrerPolicy: "no-referrer",
     signal: AbortSignal.timeout(15000),
+  }).catch((e) => {
+    throw requestError(url, "download", started, e);
   });
   if (!res.ok) {
     if (res.body) {
@@ -355,7 +418,7 @@ async function checkVideo(url) {
         await errorReader.cancel();
       }
     }
-    throw Error("HTTP " + res.status + " · Không thể kiểm tra video");
+    throw requestError(url, "download", started, null, res);
   }
   const reader = res.body.getReader();
   let data = "";
@@ -370,6 +433,12 @@ async function checkVideo(url) {
   }
   if (/pssh|encv|enca|<ContentProtection/.test(data))
     throw Error("Có dấu hiệu mã hóa. Đã dừng tải.");
+  // A piece of an MP4 without its header opens in no player.
+  if (
+    /^(moof|styp|sidx|mdat)$/.test(data.slice(4, 8)) &&
+    !data.includes("moov")
+  )
+    throw Error("ERR_ONLY_A_PIECE");
   if (!data || /^\s*(?:<|#EXTM3U)/.test(data))
     throw Error("Phản hồi không phải video trực tiếp");
 }

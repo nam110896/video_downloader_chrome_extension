@@ -285,12 +285,14 @@ footer {
   padding: 0 14px 12px;
   scrollbar-width: thin;
 }
-#metrics {
+#metrics,
+#taskFacts {
   background: var(--card);
   border-radius: 12px;
   padding: 5px 10px;
 }
-#metrics div {
+#metrics div,
+#taskFacts div {
   display: flex;
   justify-content: space-between;
   gap: 6px;
@@ -298,7 +300,8 @@ footer {
   border-bottom: 1px solid var(--line);
   font-size: 12px;
 }
-#metrics strong {
+#metrics strong,
+#taskFacts strong {
   color: var(--accent);
   flex: none;
 }
@@ -451,4 +454,8 @@ article > video {
 #saveLinks {
   width: 100%;
   margin-bottom: 6px;
+}
+.status small.facts {
+  white-space: normal;
+  overflow: visible;
 }

@@ -53,7 +53,11 @@ function notify(text, error = false) {
   $("alert").textContent = text;
 }
 function fail(e) {
-  notify(describe(problem(e)), true);
+  const facts = e?.failure && failureFacts(e.failure);
+  notify(
+    [describe(problem(e), e?.failure), facts].filter(Boolean).join(" · "),
+    true,
+  );
 }
 function add(parent, tag, text = "") {
   const el = document.createElement(tag);
@@ -69,7 +73,10 @@ async function request(action, x, options = {}) {
     tab: tab.id,
     ...options,
   });
-  if (!r?.ok) throw Error(r?.error || "ERR_STORAGE_FAILED");
+  if (!r?.ok)
+    throw Object.assign(Error(r?.error || "ERR_STORAGE_FAILED"), {
+      failure: r?.failure?.stage && r.failure,
+    });
   return r.data;
 }
 function bind(b, fn) {
@@ -118,25 +125,14 @@ function renderStatus(a, x) {
       labels[j.state] +
       (j.size ? " · " + mb(j.size) : ""),
   );
-  if (j.error) add(box, "p", describe(j.error)).className = "error";
   const f = j.failure;
-  if (f)
-    add(
-      box,
-      "small",
-      [
-        PLACES[f.stage] && "Giai đoạn: " + PLACES[f.stage],
-        { video: "track hình", audio: "track tiếng" }[f.track],
-        f.part && "đoạn " + f.part,
-        f.status && "HTTP " + f.status,
-        f.chrome && "Chrome: " + f.chrome,
-        f.exit && "FFmpeg mã " + f.exit,
-        f.codec,
-        REASONS[f.reason],
-      ]
-        .filter(Boolean)
-        .join(" · "),
-    );
+  if (j.error) add(box, "p", describe(j.error, f)).className = "error";
+  if (f) {
+    const backend = j.native ? "companion" : "chrome";
+    const { task } = j;
+    const facts = failureFacts(f, { type: x.type, backend, task });
+    add(box, "small", facts).className = "facts";
+  }
   if (j.mediaQuality) {
     const q = j.mediaQuality;
     if (q.phase === "verified")
@@ -172,7 +168,7 @@ function renderStatus(a, x) {
     add(
       box,
       "p",
-      "Đã lưu hai tệp hình và tiếng riêng. Mở Companion 1.12.0 rồi bấm Ghép tệp để có một tệp MP4.",
+      "Đã lưu hai tệp hình và tiếng riêng. Mở Companion 1.14.0 rồi bấm Ghép tệp để có một tệp MP4.",
     );
   if (j.mediaQuality?.declared)
     add(
@@ -493,6 +489,7 @@ async function analyzeSource(x) {
     throw e;
   }
 }
+const soundOnly = (x) => mediaTag(x.url)?.part === "audio";
 function card(x, parent) {
   const a = add(parent, "article");
   a.dataset.id = x.id;
@@ -509,7 +506,9 @@ function card(x, parent) {
     v?.duration >= 60
       ? Math.round(v.duration / 60) + " phút"
       : lasting(v?.duration || tag?.seconds || x.drive?.duration),
-    TAG_PARTS[tag?.part],
+    prefs.autoMerge && !isSub(x) && soundFor(x, items)
+      ? "Hình và tiếng riêng, sẽ tự ghép"
+      : TAG_PARTS[tag?.part],
     !isSub(x) && inParts(x) && "Chỉ là một phần của video",
     x.size && !stream(x) && mb(x.size),
     isSub(x) && x.vi && "Tiếng Việt",
@@ -732,15 +731,30 @@ function preview(a, x, row) {
 }
 function driveCard(a, x, row, start, job, again) {
   const busy = active(job?.state);
-  const { state, size, note, unscanned } = x.access || {};
-  const closed = DRIVE_NOTES[state];
-  if (closed) {
-    add(a, "p", messages[closed]).className = "error";
-    if (note) add(a, "small", "Google: " + note);
-    btn(row, "Kiểm tra lại", () => request("drive", x).then(reload), true);
-    return () => x.url;
-  }
+  const { state, error, pending, ready, size, note, status, unscanned } =
+    driveAccess(x.access);
   const list = driveChoices(x.drive.streams);
+  if (!ready) {
+    add(
+      a,
+      "p",
+      pending ? "Đang hỏi Google về quyền tải tệp này…" : describe(error),
+    ).className = pending || state === DRIVE.UNKNOWN ? "" : "error";
+    if (note || status)
+      add(a, "small", "Google: " + (note || "HTTP " + status));
+    const facts = [
+      x.drive.duration && clock(x.drive.duration),
+      list.map((c) => (c.lines ? c.lines + "p" : "tiếng")).join(", "),
+    ].filter(Boolean);
+    if (state === DRIVE.UNKNOWN && facts.length)
+      add(a, "small", "Thông tin tìm thấy: " + facts.join(" · "));
+    btn(row, "Tải video", () => {}, true).disabled = true;
+    btn(row, "Kiểm tra lại", () => request("drive", x).then(reload));
+    btn(row, "Mở trong Drive", () =>
+      chrome.tabs.create({ url: driveAddress("view", x.drive) }),
+    );
+    return () => driveAddress("view", { ...x.drive, user: "" });
+  }
   const sel = document.createElement("select");
   a.insertBefore(sel, row);
   sel.setAttribute("aria-label", "Chất lượng video");
@@ -774,17 +788,12 @@ function driveCard(a, x, row, start, job, again) {
   // The link of the chosen version. A pair has two links.
   return () =>
     sel.value === "original"
-      ? "https://drive.google.com/uc?export=download&id=" + x.drive.id
+      ? driveAddress("download", { ...x.drive, user: "" })
       : list
           .find((c) => c.id === sel.value)
           .parts.map((p) => p.url)
           .join("\n");
 }
-const DRIVE_NOTES = {
-  denied: "ERR_DRIVE_DENIED",
-  quota: "ERR_DRIVE_QUOTA",
-  login: "ERR_DRIVE_LOGIN",
-};
 function providerCard(list, site) {
   $("state").textContent = "● " + site.name;
   $("count").textContent = "";
@@ -841,6 +850,7 @@ function render() {
       (b.player?.area || 0) - (a.player?.area || 0) ||
       stream(b) - stream(a) ||
       inParts(a) - inParts(b) ||
+      soundOnly(a) - soundOnly(b) ||
       (b.drive ? b.at : 0) - (a.drive ? a.at : 0) ||
       (b.size || 0) - (a.size || 0),
   );
@@ -912,7 +922,12 @@ async function reload() {
   segments = data.segments || [];
   names = data.names || {};
   for (const x of items)
-    if (x.drive && !x.access && !asked.has(x.id) && asked.size < 10) {
+    if (
+      x.drive &&
+      !driveAccess(x.access).ready &&
+      !asked.has(x.id) &&
+      asked.size < 10
+    ) {
       asked.add(x.id);
       // The stored answer redraws the card.
       request("drive", x).catch(fail);

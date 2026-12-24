@@ -16,6 +16,9 @@ function step(key, name, status, meta) {
 // Values come from native messaging. Older Companions send no details.
 function companionFailure(v) {
   const f = safeFields(v);
+  // Companions before 1.13 call every 401 and 403 a confirmed restriction.
+  if (f.code === "ERR_ACCESS_DENIED" && f.status && !f.reason)
+    f.code = httpCode(f.status);
   return { ...f, code: f.code || "ERR_DOWNLOAD_FAILED" };
 }
 function trackStates(v, old, state, failed) {
@@ -61,7 +64,19 @@ function update(key, state, props = {}) {
             ),
           );
     await S.set({ [key]: job });
+    showOnPage(job);
   });
+}
+// The icon on the page shows the progress. At most one message in a second,
+// and always one for the end.
+const shownAt = new Map();
+function showOnPage({ tab, state }) {
+  if (!Number.isInteger(tab)) return;
+  const busy = active(state);
+  if (busy && Date.now() - (shownAt.get(tab) || 0) < 1000) return;
+  if (busy) shownAt.set(tab, Date.now());
+  else shownAt.delete(tab);
+  Suggest.tell(tab);
 }
 async function syncDownload(key, job) {
   if (!job?.downloadId || !active(job.state)) return;
@@ -95,6 +110,7 @@ async function syncDownload(key, job) {
       next = addStep(next, "output", status, meta);
     } else next = addStep(next, "download", status, meta);
     await S.set({ [key]: next });
+    showOnPage(next);
   });
 }
 async function refreshJobs(id) {
@@ -450,7 +466,7 @@ async function exportSubtitles(x, m) {
 // that changed on the server starts again. The address stays as it was.
 async function resumeDownload(key, x, last) {
   if (last?.state !== "failed" || !last.downloadId) return false;
-  if (last.error === "ERR_ACCESS_DENIED") return false;
+  if (refused(last.error)) return false;
   const [d] = await chrome.downloads.search({ id: last.downloadId });
   if (d?.state !== "interrupted" || !d.canResume || d.url !== x.url)
     return false;
@@ -515,6 +531,11 @@ async function start(x, m) {
     if (x.drive) return await startDrive(key, x, m);
     if (!isSub(x) && (await resumeDownload(key, x, last))) return;
     if (!isSub(x)) await checkVideo(x.url);
+    const sound = soundFor(x, (await jobFor("tab" + m.tab))?.items || []);
+    if (sound && (await L.get({ autoMerge: true })).autoMerge) {
+      await checkVideo(sound.url);
+      return startPair(key, x, m, movieTitle(m.title), sound);
+    }
     let url = x.url;
     if (m.srt) {
       if (!["vtt", "ttml"].includes(x.type))
@@ -544,8 +565,10 @@ async function start(x, m) {
   } catch (e) {
     const code = problem(e);
     Live.app(m.tab, x, "extension", "download", 0, code);
+    const failure = safeFields(e.failure);
     await update(key, code === "ERR_CANCELLED" ? "cancelled" : "failed", {
       error: code,
+      failure: Object.keys(failure).length ? { ...failure, code } : null,
     });
     Suggest.tell(m.tab);
     throw e;
@@ -746,7 +769,8 @@ chrome.runtime.onMessage.addListener((m, s, reply) => {
   if (m?.batch && !manager) return false;
   handle(m).then(
     (data) => reply({ ok: true, data }),
-    (e) => reply({ ok: false, error: problem(e) }),
+    (e) =>
+      reply({ ok: false, error: problem(e), failure: safeFields(e.failure) }),
   );
   return true;
 });
