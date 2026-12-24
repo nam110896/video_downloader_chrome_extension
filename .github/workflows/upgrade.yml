@@ -1,7 +1,7 @@
 name: Extension integration
 on:
   push:
-    branches: [upgrade/v1.1-download-manager, fix/diagnostics-1.2, feature/video-recording-fallback]
+    branches: [upgrade/v1.1-download-manager, fix/diagnostics-1.2, feature/video-recording-fallback, feature/live-stream-diagnostics]
 permissions:
   contents: read
 jobs:
@@ -40,7 +40,7 @@ jobs:
       - run: bash scripts/package.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: portable-1.4
+          name: portable-1.5
           path: release/*
           compression-level: 0
           retention-days: 7
@@ -54,6 +54,6 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: portable-1.4
+          name: portable-1.5
           path: release
       - run: python tests/windows_ping.py

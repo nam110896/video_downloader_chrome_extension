@@ -1,6 +1,7 @@
 """Download finite, clear streams. FFmpeg sees local binary media only."""
 import http.client as http
 import ipaddress, json, math, os, re, shutil, socket, subprocess, sys, tempfile, time
+from contextvars import ContextVar
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 from defusedxml import ElementTree as ET
@@ -25,6 +26,14 @@ def target(url):
             for i in ips),'Chặn địa chỉ nội bộ hoặc đặc biệt')
     return u,port,str(ips[0])
 
+_diagnostics=ContextVar('diagnostics',default=None)
+_stage=ContextVar('stage',default='playlist')
+
+def diagnostic(stage=None,status=0,code='unknown'):
+    callback=_diagnostics.get()
+    if callback:
+        callback(dict(stage=stage or _stage.get(),status=status,code=code))
+
 def get(url,limit=4*1024**2):
     for attempt in range(3):
         try:
@@ -36,6 +45,7 @@ def get(url,limit=4*1024**2):
             try:
                 c.request('GET',(u.path or '/')+('?' +u.query if u.query else ''))
                 r=c.getresponse()
+                diagnostic(status=r.status,code="ok" if r.status==200 else "unknown")
                 if r.status>=500:
                     raise OSError()
                 require(r.status==200,f'HTTP {r.status}. Hãy phát lại để cập nhật nguồn.')
@@ -48,6 +58,7 @@ def get(url,limit=4*1024**2):
                 c.close()
         except (OSError,http.HTTPException):
             if attempt==2:
+                diagnostic(code='network')
                 raise Problem('Mất kết nối hoặc hết thời gian chờ')
             time.sleep(attempt+1)
 
@@ -171,10 +182,39 @@ def run(args,cancel):
         require(p.returncode==0,'Không thể ghép hoặc đọc MP4. Kiểm tra codec và dung lượng.')
         return out
 
-def save(job,dest,report,cancel):
+def save(job,dest,report,cancel,observe=None):
+    token=_diagnostics.set(observe)
+    st=_stage.set('playlist')
+    try:
+        return _save(job,dest,report,cancel)
+    except Exception as exc:
+        # Map known internal errors to fixed codes. Never send exception strings.
+        msg=str(exc)
+        if re.match(r'^HTTP \d{3}',msg):
+            pass # exact HTTP status was already emitted
+        elif msg=='Đã hủy':
+            diagnostic(code='cancelled')
+        elif any(k in msg for k in ('mã hóa','bảo vệ')):
+            diagnostic('format',code='protected')
+        elif 'dung lượng' in msg:
+            diagnostic(code='storage')
+        elif _stage.get()=='merge':
+            diagnostic(code='merge')
+        elif isinstance(exc,(ValueError,IndexError,KeyError,ET.ParseError)) or (_stage.get()=='playlist' and isinstance(exc,Problem) and 'kết nối' not in msg):
+            diagnostic('format',code='format')
+        else:
+            diagnostic(code='unknown')
+        raise
+    finally:
+        _stage.reset(st)
+        _diagnostics.reset(token)
+
+def _save(job,dest,report,cancel):
     ff,probe=tool('ffmpeg'),tool('ffprobe')
     require(not dest.exists() and dest.suffix.lower()=='.mp4','Chọn tên MP4 mới')
     streams={'hls':hls,'dash':dash}[job['type']](job['url'],job['quality'])
+    diagnostic('format',code='ok')
+    _stage.set('segment')
     total=sum(map(len,streams));done=size=0
     begin=time.monotonic()
     with tempfile.TemporaryDirectory(dir=dest.parent) as folder:
@@ -193,6 +233,8 @@ def save(job,dest,report,cancel):
                     elapsed=time.monotonic()-begin
                     report(int(95*done/total),f'{done}/{total} • {size/1048576:.1f} MB • {size/1048576/max(.01,elapsed):.1f} MB/s • còn ~{elapsed*(total-done)/done:.0f}s')
             args+=['-protocol_whitelist','file','-format_whitelist','mov,mpegts,aac,matroska,webm','-i',str(path)]
+        _stage.set('merge')
+        diagnostic(code='started')
         report(96,'Đang ghép MP4')
         out=temp/'result.mp4'
         run(args+['-map','0:v:0','-map','1:a:0' if len(streams)>1 else '0:a:0?','-c','copy','-movflags','+faststart',str(out)],cancel)
@@ -204,6 +246,7 @@ def save(job,dest,report,cancel):
             out.rename(dest)
         else:
             os.link(out,dest)
+        diagnostic('verify',code='ok')
         report(100,'Hoàn tất')
 
 def convert_recording(source,dest,report,cancel):

@@ -42,6 +42,18 @@ class Tests(unittest.TestCase):
             with self.assertRaises(e.Problem):
                 e.dash('https://example.org','0')
 
+    def test_live_diagnostic(self):
+        events=[]
+        with tempfile.TemporaryDirectory() as d:
+            job=dict(type='hls',url='https://fixture.invalid/private.m3u8?token=secret',quality='0')
+            with patch.object(e,'target',return_value=(urlsplit(job['url']),443,'8.8.8.8')),patch.object(e.http,'HTTPSConnection') as conn:
+                response=conn.return_value.getresponse.return_value
+                response.status=403
+                with self.assertRaisesRegex(e.Problem,'HTTP 403'):
+                    e.save(job,Path(d)/'new.mp4',lambda *a:None,lambda:False,events.append)
+        self.assertEqual(events,[dict(stage='playlist',status=403,code='unknown')])
+        self.assertNotIn('secret',str(events))
+
     def test_files(self):
         with tempfile.TemporaryDirectory() as folder:
             d=Path(folder)

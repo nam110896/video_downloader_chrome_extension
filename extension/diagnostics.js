@@ -78,9 +78,11 @@ restored.then(() => {
   loaded = true;
 });
 function beforeRequest(d) {
+  Live.nav(d);
   record(d.tabId, "requests");
 }
 function onFailure(d) {
+  Live.observe(d, "", 0);
   record(d.tabId, "networkErrors");
   if (d.type === "sub_frame") record(d.tabId, "frameErrors");
   if (d.type === "media") record(d.tabId, "mediaErrors");
@@ -164,6 +166,7 @@ async function diagnostic(m) {
     trace = null;
     await saveTrace();
   }
+  if (m.action === "traceClear") await Live.clear(m.tab);
   await flush(m.tab).catch(storageFailure);
   const out = {
     registered: chrome.webRequest.onResponseStarted.hasListener(onResponse),
@@ -216,6 +219,7 @@ async function diagnostic(m) {
     out.storage = false;
     storageFailure();
   }
+  out.live = await Live.snapshot(m.tab);
   out.workerStorageErrors = storageFaults;
   return out;
 }
