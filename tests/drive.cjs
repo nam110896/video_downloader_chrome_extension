@@ -149,21 +149,29 @@ const big = page(form("https://drive.usercontent.google.com/download"));
 assert.deepEqual(big, {
   name: "Bài & 1.mp4",
   size: 1610612736,
-  state: "open",
+  state: "DOWNLOAD_ALLOWED",
   url: "https://drive.usercontent.google.com/download?id=ID1&confirm=t&uuid=u-1",
   unscanned: true,
 });
-assert.equal(page(form("https://evil.example.org/x")).state, "denied");
+const foreign = page(form("https://evil.example.org/x"));
+assert.deepEqual(
+  [foreign.state, foreign.url],
+  ["PERMISSION_UNKNOWN", undefined],
+);
 assert.equal(
-  page("<title>Google Drive - Quota exceeded</title>").state,
-  "quota",
+  page("<title>Google Drive - Quota exceeded</title>").error,
+  "ERR_DRIVE_QUOTA",
 );
 const locked = page(
   '<p class="uc-error-caption">Sorry</p><p class="uc-error-subcaption">The owner <b>hasn\'t</b> given you permission</p>',
 );
 assert.deepEqual(
-  [locked.state, locked.note],
-  ["denied", "Sorry The owner hasn't given you permission"],
+  [locked.state, locked.error, locked.note],
+  [
+    "DOWNLOAD_RESTRICTED",
+    "ERR_DRIVE_DENIED",
+    "Sorry The owner hasn't given you permission",
+  ],
 );
 assert.equal(
   call("headerName(input)", "attachment; filename*=UTF-8''B%C3%A0i.mp4"),
@@ -184,10 +192,7 @@ assert.deepEqual(
   }),
   { video: "1234567890123", seconds: 31, lines: 720, part: "video" },
 );
-assert.equal(
-  facts({ vencode_tag: "dash_ln_heaac_vbr3_audio" }).part,
-  "audio",
-);
+assert.equal(facts({ vencode_tag: "dash_ln_heaac_vbr3_audio" }).part, "audio");
 assert.deepEqual(
   facts({ vencode_tag: "xpv_progressive.FACEBOOK..C3.360.sve_sd" }),
   { video: "", seconds: 0, lines: 360, part: "" },
@@ -216,18 +221,25 @@ const list = (items, names = {}) =>
     items,
     names,
   });
-const open = list([drive({ state: "open", size: 5 })]);
+const open = list([drive({ state: "DOWNLOAD_ALLOWED", size: 5 })]);
 assert.equal(open.count, 7);
 for (const s of first.streams) assert(open.text.includes("Link: " + s.url));
 assert.match(open.text, /Chất lượng: 1080p/);
 assert.match(open.text, /TRANG: Trang mẫu/);
-for (const state of ["denied", "quota", "login", undefined]) {
-  const shut = list([
-    drive(state && { state }),
-    { type: "mp4", url: media(22) },
-  ]);
+for (const state of [
+  { state: "DOWNLOAD_RESTRICTED" },
+  { state: "AUTH_REQUIRED" },
+  { state: "PERMISSION_UNKNOWN" },
+  { state: "DOWNLOAD_ALLOWED", error: "ERR_DRIVE_UNSUPPORTED" },
+  null,
+  undefined,
+]) {
+  const shut = list([drive(state), { type: "mp4", url: media(22) }]);
   assert.equal(shut.count, 1);
-  assert(!/videoplayback|export=download/.test(shut.text), state);
+  assert(
+    !/videoplayback|export=download/.test(shut.text),
+    JSON.stringify(state),
+  );
 }
 const mixed = list(
   [
@@ -248,4 +260,241 @@ assert.match(mixed.text, /Hết hạn: /);
 assert.match(mixed.text, /Companion \(playlist HLS\)/);
 assert(!mixed.text.includes("no.m"));
 assert.match(list([]).text, /Chưa có link/);
-console.log("Drive formats, permission page, link list, Facebook tags OK");
+
+// What a stored answer means. Missing is neither allowed nor refused.
+const means = (access) => {
+  const { state, error, pending, ready } = call("driveAccess(input)", access);
+  return [state, error, pending, ready];
+};
+for (const none of [undefined, null])
+  assert.deepEqual(means(none), ["PERMISSION_UNKNOWN", "", true, false]);
+for (const odd of [{}, { state: null }, { state: "denied" }, { state: true }])
+  assert.deepEqual(means(odd), [
+    "PERMISSION_UNKNOWN",
+    "ERR_DRIVE_UNKNOWN",
+    false,
+    false,
+  ]);
+assert.deepEqual(means({ state: "DOWNLOAD_ALLOWED" }), [
+  "DOWNLOAD_ALLOWED",
+  "",
+  false,
+  true,
+]);
+assert.equal(means({ state: "DOWNLOAD_RESTRICTED" })[1], "ERR_DRIVE_DENIED");
+assert.equal(means({ state: "AUTH_REQUIRED" })[1], "ERR_DRIVE_LOGIN");
+const offer = (access) =>
+  call("adapterFor('drive.google.com').getDownloadCapability(input)", {
+    type: "drive",
+    drive: {},
+    access,
+  });
+assert.deepEqual(offer({ state: "DOWNLOAD_ALLOWED" }), {
+  state: "AVAILABLE",
+  offer: true,
+});
+assert.equal(offer(null).state, "UNKNOWN");
+assert.equal(offer({ state: "DOWNLOAD_RESTRICTED" }).offer, false);
+assert.equal(
+  call("driveAddress('view',input)", { id: "ID1", user: "1", key: "k-1" }),
+  "https://drive.google.com/file/d/ID1/view?authuser=1&resourcekey=k-1",
+);
+
+// Each kind of answer, from the request to the state.
+(async () => {
+  ctx.setTimeout = (fn) => setTimeout(fn, 0);
+  const DRIVE = "https://drive.google.com/uc";
+  const answer = (status, body, headers = {}, url = DRIVE) => {
+    const r = new Response(body, {
+      status,
+      headers: { "content-type": "text/html", ...headers },
+    });
+    Object.defineProperty(r, "url", { value: url });
+    return r;
+  };
+  const refusal = (text) => `<p class="uc-error-subcaption">${text}</p>`;
+  const ask = async (...replies) => {
+    let n = 0;
+    ctx.fetch = async () => {
+      const r = replies[n++];
+      if (r instanceof Error) throw r;
+      return r;
+    };
+    const { state, error, status } = await vm.runInContext(
+      "askDrive({id:'ID1'})",
+      ctx,
+    );
+    return [state, error, status, n];
+  };
+  const file = (type, name) =>
+    answer(200, "x", {
+      "content-type": type,
+      "content-disposition": `attachment; filename="${name}"`,
+    });
+  const U = undefined;
+  const cases = [
+    ["allowed", [file("video/mp4", "a.mp4")], "DOWNLOAD_ALLOWED", U, U, 1],
+    [
+      "no extension",
+      [file("application/octet-stream", "a")],
+      "DOWNLOAD_ALLOWED",
+      U,
+      U,
+      1,
+    ],
+    [
+      "no disposition",
+      [answer(200, "x", { "content-type": "video/mp4" })],
+      "DOWNLOAD_ALLOWED",
+      U,
+      U,
+      1,
+    ],
+    [
+      "unsupported",
+      [file("application/pdf", "a.pdf")],
+      "DOWNLOAD_ALLOWED",
+      "ERR_DRIVE_UNSUPPORTED",
+      U,
+      1,
+    ],
+    [
+      "owner",
+      [
+        answer(
+          200,
+          refusal(
+            "Sorry, the owner hasn't given you permission to download this file.",
+          ),
+        ),
+      ],
+      "DOWNLOAD_RESTRICTED",
+      "ERR_DRIVE_DENIED",
+      U,
+      1,
+    ],
+    [
+      "owner, 403",
+      [
+        answer(
+          403,
+          refusal("Chủ sở hữu chưa cấp cho bạn quyền tải tệp này xuống."),
+        ),
+      ],
+      "DOWNLOAD_RESTRICTED",
+      "ERR_DRIVE_DENIED",
+      403,
+      1,
+    ],
+    [
+      "quota",
+      [
+        answer(
+          200,
+          refusal(
+            "Too many users have viewed or downloaded this file recently.",
+          ),
+        ),
+      ],
+      "DOWNLOAD_RESTRICTED",
+      "ERR_DRIVE_QUOTA",
+      U,
+      1,
+    ],
+    [
+      "bare 403",
+      [answer(403, "<title>Error 403</title>")],
+      "PERMISSION_UNKNOWN",
+      "ERR_DRIVE_UNKNOWN",
+      403,
+      1,
+    ],
+    [
+      "new page",
+      [answer(200, "<title>Google Drive</title>")],
+      "PERMISSION_UNKNOWN",
+      "ERR_DRIVE_UNKNOWN",
+      U,
+      1,
+    ],
+    [
+      "unknown words",
+      [answer(200, refusal("Something went wrong."))],
+      "PERMISSION_UNKNOWN",
+      "ERR_DRIVE_UNKNOWN",
+      U,
+      1,
+    ],
+    [
+      "missing",
+      [answer(404, "<title>Not found</title>")],
+      "PERMISSION_UNKNOWN",
+      "ERR_DRIVE_MISSING",
+      404,
+      1,
+    ],
+    [
+      "sign in",
+      [answer(200, "", {}, "https://accounts.google.com/v3/signin")],
+      "AUTH_REQUIRED",
+      "ERR_DRIVE_LOGIN",
+      U,
+      1,
+    ],
+    ["401", [answer(401, "")], "AUTH_REQUIRED", "ERR_DRIVE_LOGIN", 401, 1],
+    [
+      "not shared",
+      [answer(403, "<title>You need access</title>")],
+      "AUTH_REQUIRED",
+      "ERR_DRIVE_ACCESS",
+      403,
+      1,
+    ],
+    [
+      "other host",
+      [answer(200, "", {}, "https://proxy.example.org/")],
+      "PERMISSION_UNKNOWN",
+      "ERR_DRIVE_UNKNOWN",
+      U,
+      1,
+    ],
+    [
+      "one bad moment",
+      [answer(503, ""), file("video/mp4", "a.mp4")],
+      "DOWNLOAD_ALLOWED",
+      U,
+      U,
+      2,
+    ],
+    [
+      "server down",
+      [answer(503, ""), answer(503, "")],
+      "PERMISSION_UNKNOWN",
+      "ERR_DRIVE_CHECK",
+      503,
+      2,
+    ],
+    [
+      "offline",
+      [new TypeError("Failed to fetch"), new TypeError("Failed to fetch")],
+      "PERMISSION_UNKNOWN",
+      "ERR_DRIVE_CHECK",
+      U,
+      2,
+    ],
+    [
+      "timeout",
+      [Object.assign(Error("late"), { name: "TimeoutError" })],
+      "PERMISSION_UNKNOWN",
+      "ERR_DRIVE_CHECK",
+      U,
+      1,
+    ],
+  ];
+  for (const [name, replies, ...want] of cases)
+    assert.deepEqual(await ask(...replies), want, name);
+  console.log("Drive formats, permission states, link list, Facebook tags OK");
+})().catch((e) => {
+  console.error(e);
+  process.exitCode = 1;
+});

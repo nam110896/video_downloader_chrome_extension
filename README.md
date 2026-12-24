@@ -1,4 +1,4 @@
-# Video Stream Downloader 1.12.0
+# Video Stream Downloader 1.12.1
 
 Tiện ích Chrome Manifest V3 có giao diện tiếng Việt, giúp tìm video và phụ đề rời trong tab đang phát mà không cần mở F12. Bạn chọn nguồn và bấm tải. Ứng dụng Windows đi kèm có thể ghép các luồng HLS/DASH được hỗ trợ thành MP4.
 
@@ -11,6 +11,10 @@ Tiện ích Chrome Manifest V3 có giao diện tiếng Việt, giúp tìm video 
 **Dùng:** mở trang có video, bấm phát, bấm biểu tượng tiện ích, bấm **Tải MP4**. Tệp nằm trong Downloads.
 
 **Nâng cấp từ 1.8.0 trở về trước:** gỡ tiện ích cũ trong Chrome rồi làm lại ba bước trên một lần, vì ID tiện ích đã được cố định. Các lựa chọn trong Cài đặt trở về mặc định.
+
+## Sửa trong 1.12.1
+
+- **Quyền tải Google Drive** có bốn trạng thái: được tải, bị chủ tệp chặn, cần quyền truy cập, chưa rõ. Lỗi mạng hoặc câu trả lời lạ của Google không còn bị ghi nhầm là "chủ tệp đã tắt quyền tải".
 
 ## Có gì mới trong 1.12.0
 
