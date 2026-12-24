@@ -65,6 +65,7 @@ const chrome = {
               progress: true,
               oneClick: true,
               turbo: true,
+              multi: true,
             }),
           );
         },
@@ -309,7 +310,7 @@ function boot() {
   const sent = nativeMessages.length;
   assert.equal(
     (await msg("download", master.id, { quality: "7" })).error,
-    "ERR_RENDITION_NOT_FOUND",
+    "ERR_QUALITY_NOT_FOUND",
   );
   assert.equal(nativeMessages.length, sent);
   await native();
@@ -327,6 +328,7 @@ function boot() {
   };
   for (const [reply, code] of [
     [{ ok: true, progress: true }, "ERR_COMPANION_UPDATE"],
+    [{ ok: true, turbo: true }, "ERR_COMPANION_UPDATE"],
     [null, "ERR_COMPANION_DISCONNECTED"],
   ]) {
     chrome.runtime.sendNativeMessage = async () => {
@@ -338,7 +340,11 @@ function boot() {
     assert.equal((await msg("ping")).error, code);
   }
   chrome.runtime.connectNative = connect;
-  chrome.runtime.sendNativeMessage = async () => ({ ok: true, turbo: true });
+  chrome.runtime.sendNativeMessage = async () => ({
+    ok: true,
+    turbo: true,
+    multi: true,
+  });
   assert((await msg("ping")).ok);
   assert((await msg("analyze", master.id)).ok);
   const tracks = vm.runInContext(
@@ -487,8 +493,9 @@ function boot() {
   console.log("Detector, MIME, iframe, session restart, dedup, private IP OK");
 })();
 const { JSDOM } = require("jsdom");
-const c = vm.createContext({ DOMParser: new JSDOM("").window.DOMParser });
-vm.runInContext(fs.readFileSync("analysis.js", "utf8"), c);
+const c = vm.createContext({ Intl, DOMParser: new JSDOM("").window.DOMParser });
+for (const f of ["analysis.js", "subtitles.js"])
+  vm.runInContext(fs.readFileSync(f, "utf8"), c);
 assert.match(
   c.parseMedia(
     "hls",

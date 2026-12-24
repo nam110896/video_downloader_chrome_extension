@@ -320,3 +320,16 @@ footer:has(#multi:not([hidden])) #count {
 #exportReport {
   width: 100%;
 }
+.subs label {
+  margin: 7px 0 0;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.subs input {
+  flex: none;
+}
+.subs .row select {
+  flex: 1;
+  width: auto;
+  margin: 0;
+}

@@ -247,9 +247,10 @@ const { chromium } = require("playwright"),
     ]) {
       const card = ui.locator("article").filter({ hasText: label });
       await card.getByText("Phân tích", { exact: true }).click();
-      await card.locator("select").waitFor({ timeout: 4000 });
+      const quality = card.getByLabel("Chất lượng video");
+      await quality.waitFor({ timeout: 4000 });
       assert(
-        (await card.locator("select option").first().textContent()).includes(q),
+        (await quality.locator("option").first().textContent()).includes(q),
       );
     }
     const card = (text) => ui.locator("article").filter({ hasText: text });

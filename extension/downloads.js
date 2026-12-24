@@ -129,11 +129,27 @@ function turboStats(v) {
 async function companionProblem() {
   try {
     const r = await chrome.runtime.sendNativeMessage(host, { action: "ping" });
-    if (r?.ok) return r.turbo ? "" : "ERR_COMPANION_UPDATE";
+    if (r?.ok) return r.multi ? "" : "ERR_COMPANION_UPDATE";
   } catch {
     warn("ERR_COMPANION_DISCONNECTED");
   }
   return "ERR_COMPANION_DISCONNECTED";
+}
+// Companion shows the file dialog. No path or address is sent.
+async function openMerge() {
+  const code = await companionProblem();
+  if (code) throw Error(code);
+  const port = chrome.runtime.connectNative(host);
+  await new Promise((resolve, reject) => {
+    port.onMessage.addListener((r) =>
+      r?.ok ? resolve() : reject(Error("ERR_COMPANION_DISCONNECTED")),
+    );
+    port.onDisconnect.addListener(() => {
+      void chrome.runtime.lastError;
+      reject(Error("ERR_COMPANION_DISCONNECTED"));
+    });
+    port.postMessage({ action: "merge" });
+  });
 }
 function sendNative(key, x, quality, tab, title, options) {
   if (ports.size) throw Error("ERR_BUSY");
@@ -150,7 +166,7 @@ function sendNative(key, x, quality, tab, title, options) {
           reject(Error("ERR_COMPANION_DISCONNECTED"));
           return;
         }
-        if (!r.oneClick || !r.turbo) {
+        if (!r.oneClick || !r.multi) {
           finished = true;
           port.disconnect();
           ports.delete(key);
@@ -194,6 +210,8 @@ function sendNative(key, x, quality, tab, title, options) {
                     width: safe(q.width),
                     height: safe(q.height),
                     audio: typeof q.audio === "boolean" ? q.audio : null,
+                    converted: q.converted === true,
+                    declared: safe(q.declared),
                     drift:
                       Number.isFinite(q.drift) && q.drift > 0
                         ? Math.min(q.drift, 86400)
@@ -300,6 +318,107 @@ function movieTitle(input) {
     name = "_" + name;
   return name;
 }
+// A subtitle seen on the network or in a <track> element.
+function itemTrack(x) {
+  return {
+    url: x.url,
+    format: x.type,
+    name: x.track?.name || "",
+    lang: x.track?.lang || x.lang || "",
+    kind: trackKind(x.track?.name),
+  };
+}
+// Chrome says when the file is on disk. Size must match what was exported.
+async function saveText(text, filename, mime) {
+  const bytes = new TextEncoder().encode(text);
+  // Chrome limits the length of a data address.
+  if (!bytes.length || bytes.length > 1400000)
+    throw Error("ERR_SUBTITLE_OUTPUT_INVALID");
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 8192)
+    binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  const id = await chrome.downloads
+    .download({
+      url: "data:" + mime + ";charset=utf-8;base64," + btoa(binary),
+      filename,
+      saveAs: false,
+      conflictAction: "uniquify",
+    })
+    .catch(() => {
+      throw Error("ERR_SUBTITLE_DOWNLOAD_FAILED");
+    });
+  for (let i = 0; i < 600; i++) {
+    const [d] = await chrome.downloads.search({ id });
+    if (d?.state === "complete" && d.exists && d.fileSize === bytes.length)
+      return;
+    if (d?.state === "complete") throw Error("ERR_SUBTITLE_OUTPUT_INVALID");
+    if (d?.state === "interrupted")
+      throw Error(
+        d.error === "USER_CANCELED"
+          ? "ERR_CANCELLED"
+          : "ERR_SUBTITLE_DOWNLOAD_FAILED",
+      );
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  throw Error("ERR_SUBTITLE_DOWNLOAD_FAILED");
+}
+// References are positions and ids, never addresses from the popup.
+async function exportSubtitles(x, m) {
+  const { refs, format } = m.subtitles || {};
+  const key = "subs:" + x.id;
+  if (!Array.isArray(refs) || !refs.length || refs.length > 100)
+    throw Error("ERR_SUBTITLE_NOT_FOUND");
+  if (!Object.hasOwn(SUB_FORMATS, format))
+    throw Error("ERR_SUBTITLE_CONVERSION_FAILED");
+  if (running.has(key)) throw Error("ERR_BUSY");
+  running.add(key);
+  const rows = [];
+  const save = (state) =>
+    serialize(() => S.set({ [key]: { state, rows, updated: Date.now() } }));
+  try {
+    await save("running");
+    const items = (await jobFor("tab" + m.tab))?.items || [];
+    for (const ref of refs) {
+      const seen = items.find(
+        (y) => y.id === ref.item && isSub(y) && y.frame === x.frame,
+      );
+      const track = seen ? itemTrack(seen) : x.analysis?.subtitles?.[ref.sub];
+      const row = { output: format };
+      rows.push(row);
+      try {
+        if (!track) throw Error("ERR_SUBTITLE_NOT_FOUND");
+        const { lang, name, kind } = track;
+        Object.assign(row, { lang, name, kind });
+        if (track.disabled) throw Error("ERR_SUBTITLE_UNSUPPORTED");
+        if (seen?.unverified) throw Error("ERR_INVALID_MEDIA_URL");
+        const { text, ...facts } = await convertTrack(track, format);
+        Object.assign(row, facts);
+        const { ext } = SUB_FORMATS[format];
+        await saveText(
+          text,
+          movieTitle(m.title) +
+            "_" +
+            (lang || movieTitle(name || "sub")) +
+            (ext === "txt" ? "_transcript" : "") +
+            "." +
+            ext,
+          ext === "json" ? "application/json" : "text/plain",
+        );
+        row.state = "completed";
+      } catch (e) {
+        row.state = "failed";
+        row.error = /^ERR_/.test(e.message)
+          ? problem(e)
+          : "ERR_SUBTITLE_CONVERSION_FAILED";
+      }
+      await save("running");
+    }
+    await save(rows.every((r) => !r.error) ? "completed" : "failed");
+  } finally {
+    running.delete(key);
+  }
+  return rows.map(({ error }) => ({ error }));
+}
 async function start(x, m) {
   const key = "job:" + x.id;
   if (active((await jobFor(key))?.state) || running.has(key) || ports.has(key))
@@ -323,20 +442,27 @@ async function start(x, m) {
         m.quality !== "auto" &&
         !x.analysis?.variants.some((v) => v.id === m.quality && !v.disabled)
       )
-        throw Error("ERR_RENDITION_NOT_FOUND");
-      const { threads, nameQuality } = await L.get({
+        throw Error("ERR_QUALITY_NOT_FOUND");
+      const audio = m.audio || "auto";
+      if (audio !== "auto" && !x.analysis?.audios?.some((v) => v.id === audio))
+        throw Error("ERR_AUDIO_NOT_FOUND");
+      const { threads, nameQuality, mkv } = await L.get({
         threads: 8,
         nameQuality: false,
+        mkv: false,
       });
       return await sendNative(key, x, m.quality, m.tab, movieTitle(m.title), {
         threads: [4, 8, 16].includes(threads) ? String(threads) : "8",
         naming: nameQuality ? "quality" : "title",
+        audio,
+        container: mkv ? "mkv" : "mp4",
       });
     }
     if (!isSub(x)) await checkVideo(x.url);
     let url = x.url;
     if (m.srt) {
-      if (x.type !== "vtt") throw Error("ERR_UNSUPPORTED_FORMAT");
+      if (!["vtt", "ttml"].includes(x.type))
+        throw Error("ERR_UNSUPPORTED_FORMAT");
       const srt = toSrt(await readSource(x.url));
       url = "data:text/plain;charset=utf-8," + encodeURIComponent(srt);
     }
@@ -405,10 +531,20 @@ async function analyze(x, tab, parsed) {
     !Array.isArray(result.tracks) ||
     !Array.isArray(result.children) ||
     // Child addresses are hashed, not stored, so they do not count here.
-    JSON.stringify({ ...result, children: [] }).length > 131072
+    JSON.stringify({ ...result, children: [], subtitles: [] }).length > 131072
   )
     throw Error("ERR_UNSUPPORTED_FORMAT");
   const { children, ...analysis } = result;
+  // Resolve each address once, here. Bases of a DASH manifest apply in order.
+  analysis.subtitles = (analysis.subtitles || []).map(({ uris, ...t }) => {
+    let url = x.url;
+    try {
+      for (const u of uris) url = new URL(u, url).href;
+    } catch {
+      url = "";
+    }
+    return publicAddress(url) ? { ...t, url } : { ...t, disabled: true };
+  });
   const k = "tab" + tab;
   await serialize(async () => {
     const data = await jobFor(k);
@@ -449,6 +585,7 @@ async function handle(m) {
     return true;
   }
   if (m.action === "clear") return clearTab(m.tab);
+  if (m.action === "merge") return openMerge();
   if (m.action === "disable") {
     expireTrace(null);
     Live.clear(null);
@@ -494,12 +631,17 @@ async function handle(m) {
       kind: x.type.toUpperCase(),
       blocked: messages.ERR_DRM_PROTECTED,
     });
+  if (m.action === "subtitles") return exportSubtitles(x, m);
   if (m.action === "download") {
     if (
       m.batch &&
       (!x.player || x.player.duration < 120 || stream(x) || isSub(x))
     )
       throw Error("ERR_UNSUPPORTED_FORMAT");
+    // Subtitles first, so the finished video always has them next to it.
+    // Their errors stay in their own record and do not stop the video.
+    if (m.subtitles && !isSub(x))
+      await exportSubtitles(x, m).catch((e) => warn(problem(e)));
     return start(x, m);
   }
   if (m.action === "cancel") {

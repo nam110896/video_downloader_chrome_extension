@@ -5,9 +5,12 @@ let tab,
   key,
   items = [],
   jobs = {},
+  exportsBy = {},
   segments = [],
   limit = 15;
 const choices = new Map(),
+  voices = new Map(),
+  captions = new Map(),
   speeds = new Map();
 function notify(text, error = false) {
   $("alert").hidden = !text;
@@ -124,6 +127,18 @@ function renderStatus(a, x) {
           : "Độ phân giải nguồn chưa rõ",
       );
   }
+  if (j.mediaQuality?.declared)
+    add(
+      box,
+      "p",
+      "Playlist ghi " +
+        j.mediaQuality.declared +
+        "p nhưng tệp thật là " +
+        j.mediaQuality.height +
+        "p.",
+    ).className = "error";
+  if (j.mediaQuality?.converted)
+    add(box, "small", "Tiếng đã chuyển sang AAC để lưu được trong MP4.");
   if (j.mediaQuality?.drift)
     add(
       box,
@@ -202,6 +217,121 @@ function renderStatus(a, x) {
     tick().catch(fail);
   }
 }
+function subtitleTracks(x) {
+  const found = (x.analysis?.subtitles || []).map((t, sub) => ({
+    ...t,
+    ref: { sub },
+  }));
+  for (const y of items)
+    if (
+      isSub(y) &&
+      y.frame === x.frame &&
+      (x === y || !found.some((t) => t.url === y.url))
+    )
+      found.push({
+        format: y.type,
+        name: y.track?.name || (y.vi ? "có thể là tiếng Việt" : ""),
+        lang: y.track?.lang || y.lang || "",
+        kind: trackKind(y.track?.name),
+        disabled: y.unverified,
+        ref: { item: y.id },
+      });
+  return found;
+}
+function trackLabel(t) {
+  const language = t.lang && languageName(t.lang);
+  return [
+    language || "Chưa rõ ngôn ngữ",
+    t.name !== language && t.name,
+    { hls: "VTT (HLS)", mp4: "MP4" }[t.format] || t.format.toUpperCase(),
+    TRACK_KINDS[t.kind],
+    t.disabled && "chưa hỗ trợ",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+function subtitleSection(a, x) {
+  const found = subtitleTracks(x);
+  if (!found.length) return;
+  const name = (t) => JSON.stringify(t.ref);
+  if (!captions.has(x.id))
+    captions.set(x.id, {
+      open: false,
+      with: false,
+      format: "srt",
+      picked: new Set(),
+    });
+  const c = captions.get(x.id);
+  const box = add(a, "details");
+  box.className = "subs";
+  box.open = c.open;
+  box.ontoggle = () => (c.open = box.open);
+  add(box, "summary", "PHỤ ĐỀ (" + found.length + ")");
+  const check = (text, value, change) => {
+    const label = add(box, "label", text);
+    const input = add(label, "input");
+    input.type = "checkbox";
+    input.checked = value;
+    input.onchange = () => change(input.checked);
+    return input;
+  };
+  const row = document.createElement("div");
+  const chosen = () =>
+    found.filter((t) => !t.disabled && c.picked.has(name(t)));
+  const refresh = () => (save.disabled = !chosen().length);
+  for (const t of found)
+    check(trackLabel(t), !t.disabled && c.picked.has(name(t)), (on) => {
+      c.picked[on ? "add" : "delete"](name(t));
+      refresh();
+    }).disabled = !!t.disabled;
+  check("Bao gồm phụ đề khi tải video", c.with, (on) => (c.with = on));
+  row.className = "row";
+  box.append(row);
+  const sel = add(row, "select");
+  sel.setAttribute("aria-label", "Định dạng phụ đề");
+  for (const [id, f] of Object.entries(SUB_FORMATS))
+    add(sel, "option", f.label).value = id;
+  sel.value = c.format;
+  sel.onchange = () => (c.format = sel.value);
+  const save = btn(row, "Tải phụ đề", async () => {
+    await request("subtitles", x, {
+      title: tab.title,
+      subtitles: { refs: chosen().map((t) => t.ref), format: c.format },
+    });
+    await reload();
+  });
+  // bind() enables the button again after a click, so keep it in step here.
+  refresh();
+}
+function subtitleResults(a, x) {
+  for (const r of exportsBy[x.id]?.rows || []) {
+    const label = trackLabel({ format: r.output, ...r, disabled: false });
+    if (r.error)
+      add(a, "p", label + ": " + describe(r.error)).className = "error";
+    else if (r.state === "completed")
+      add(
+        a,
+        "small",
+        "Đã lưu phụ đề " +
+          label +
+          " · " +
+          r.cues +
+          " câu" +
+          (r.skipped ? " · Bỏ qua " + r.skipped + " câu sai mốc giờ" : "") +
+          (r.damaged ? " · Có ký tự không đọc được" : ""),
+      );
+    else add(a, "small", "Đang tải phụ đề " + label);
+  }
+}
+function subtitleOption(x) {
+  const c = captions.get(x.id);
+  const refs = subtitleTracks(x)
+    .filter((t) => !t.disabled && c?.picked.has(JSON.stringify(t.ref)))
+    .map((t) => t.ref);
+  if (!c?.with) return {};
+  if (!refs.length) throw Error("ERR_SUBTITLE_NOT_FOUND");
+  return { subtitles: { refs, format: c.format } };
+}
 function card(x) {
   const a = add($("list"), "article");
   a.dataset.id = x.id;
@@ -266,7 +396,11 @@ function card(x) {
   }
   const retry = ["cancelled", "failed"].includes(job?.state);
   const start = async (options = {}) => {
-    await request("download", x, { title: tab.title, ...options });
+    await request("download", x, {
+      title: tab.title,
+      ...(isSub(x) ? {} : subtitleOption(x)),
+      ...options,
+    });
     await reload();
   };
   if (stream(x)) {
@@ -277,6 +411,30 @@ function card(x) {
         "small",
         "Có track âm thanh khai báo · Ghép tự động nếu là nguồn riêng",
       );
+    const sounds = audioChoices(data?.audios);
+    if (sounds.length > 1) {
+      const pickSound = document.createElement("select");
+      a.insertBefore(pickSound, row);
+      pickSound.setAttribute("aria-label", "Track tiếng");
+      add(pickSound, "option", "Tiếng · Tự động (mặc định của nguồn)").value =
+        "auto";
+      for (const s of sounds)
+        add(
+          pickSound,
+          "option",
+          [
+            "Tiếng",
+            s.lang && languageName(s.lang),
+            s.name || (!s.lang && "Track " + s.id),
+          ]
+            .filter(Boolean)
+            .join(" · "),
+        ).value = s.id;
+      if (sounds.some((s) => s.id === voices.get(x.id)))
+        pickSound.value = voices.get(x.id);
+      pickSound.onchange = () => voices.set(x.id, pickSound.value);
+      pickSound.disabled = !!busy;
+    }
     const hasChoices = !!data?.variants?.length;
     let selection = "auto";
     if (hasChoices) {
@@ -288,7 +446,9 @@ function card(x) {
         sel,
         "option",
         "Tự động · " +
-          (best?.height ? best.height + "p (cao nhất)" : "Chất lượng cao nhất"),
+          (best?.height
+            ? qualityName(best) + " (cao nhất)"
+            : "Chất lượng cao nhất"),
       );
       automatic.value = "auto";
       for (const v of data.variants) {
@@ -319,7 +479,13 @@ function card(x) {
     btn(
       row,
       retry ? "Thử lại" : "Tải MP4",
-      () => start({ quality: selection }),
+      () =>
+        start({
+          quality: selection,
+          audio: sounds.some((s) => s.id === voices.get(x.id))
+            ? voices.get(x.id)
+            : "auto",
+        }),
       true,
     ).disabled = !!data?.blocked || busy;
     btn(
@@ -375,12 +541,14 @@ function card(x) {
     btn(
       row,
       retry ? "Thử lại" : "Tải " + x.type.toUpperCase(),
-      () => start({ srt: retry && job.format === "srt" && x.type === "vtt" }),
+      () => start({ srt: retry && job.format === "srt" && x.type !== "srt" }),
       true,
     ).disabled = busy;
-    if (x.type === "vtt")
+    if (["vtt", "ttml"].includes(x.type))
       btn(row, "Lưu SRT", () => start({ srt: true })).disabled = busy;
   }
+  subtitleSection(a, x);
+  subtitleResults(a, x);
   btn(row, "Sao chép URL", async () => {
     try {
       await navigator.clipboard.writeText(x.url);
@@ -476,7 +644,12 @@ async function reload() {
   const data = (await S.get(key))[key] || {};
   items = data.items || [];
   segments = data.segments || [];
-  const records = await S.get(items.map((x) => "job:" + x.id));
+  const records = await S.get(
+    items.flatMap((x) => ["job:" + x.id, "subs:" + x.id]),
+  );
+  exportsBy = Object.fromEntries(
+    items.map((x) => [x.id, records["subs:" + x.id]]),
+  );
   jobs = Object.fromEntries(items.map((x) => [x.id, records["job:" + x.id]]));
   render();
 }
@@ -508,6 +681,7 @@ async function init() {
       limit: 200,
       threads: 8,
       nameQuality: false,
+      mkv: false,
     }),
   )) {
     const el = $(id),
@@ -553,6 +727,10 @@ async function init() {
           : "Chưa thấy thẻ video hiển thị trong khung có quyền.",
     );
   });
+  bind($("merge"), async () => {
+    await request("merge");
+    notify("Đã mở Companion. Chọn tệp hình và tệp tiếng trong cửa sổ đó.");
+  });
   bind($("history"), () => chrome.tabs.create({ url: "chrome://downloads/" }));
   bind($("clear"), async () => {
     await request("clear");
@@ -566,9 +744,11 @@ async function init() {
       timer = setTimeout(() => reload().catch(fail), 180);
     }
     for (const x of items) {
-      const j = changes["job:" + x.id]?.newValue;
+      const j =
+        changes["job:" + x.id]?.newValue || changes["subs:" + x.id]?.newValue;
       if (!j) continue;
-      if (j.state === "completed") notify("Đã tải xong tệp.");
+      if (j.state === "completed")
+        notify(j.rows ? "Đã lưu phụ đề." : "Đã tải xong tệp.");
       clearTimeout(timer);
       timer = setTimeout(() => reload().catch(fail), 80);
     }

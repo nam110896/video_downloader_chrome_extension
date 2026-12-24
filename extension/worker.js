@@ -1,4 +1,4 @@
-importScripts("shared.js", "analysis.js", "tasks.js");
+importScripts("shared.js", "analysis.js", "subtitles.js", "tasks.js");
 const S = chrome.storage.session,
   L = chrome.storage.local;
 const mimeMap = {
@@ -11,6 +11,8 @@ const mimeMap = {
   "application/dash+xml": "dash",
   "text/vtt": "vtt",
   "application/x-subrip": "srt",
+  "application/ttml+xml": "ttml",
+  "application/ttaf+xml": "ttml",
 };
 function publicIP(ip = "") {
   if (ip.includes(":")) {
@@ -197,9 +199,11 @@ function detect(d) {
       );
     return audio ? "audio" : "segment";
   }
-  const ext = p.match(/\.(mp4|mov|m4v|webm|m3u8|mpd|vtt|webvtt|srt)$/)?.[1];
+  const ext = p.match(
+    /\.(mp4|mov|m4v|webm|m3u8|mpd|vtt|webvtt|srt|ttml|dfxp)$/,
+  )?.[1];
   const type =
-    { m3u8: "hls", mpd: "dash", webvtt: "vtt" }[ext] ||
+    { m3u8: "hls", mpd: "dash", webvtt: "vtt", dfxp: "ttml" }[ext] ||
     mimeMap[mime] ||
     {
       "video/x-m4v": "m4v",
@@ -221,6 +225,7 @@ function detect(d) {
     size,
     frame: d.frameId,
     parent: d.parentFrameId,
+    lang: languageTag(header("content-language")),
     vi:
       /^vi\b/i.test(header("content-language")) ||
       /(?:^|[\/._?&=-])(vi|vie|vietnamese)(?:[\/._?&=-]|$)/i.test(u.href),
@@ -266,7 +271,7 @@ chrome.alarms.onAlarm.addListener(() =>
         await badge(Number(k.slice(3)), 0);
       }
       if (
-        k.startsWith("job:") &&
+        /^(job|subs):/.test(k) &&
         !active(v.state) &&
         Date.now() - v.updated > 3600000
       )

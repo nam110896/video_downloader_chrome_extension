@@ -211,6 +211,18 @@ async function diagnostic(m) {
       .filter((x) => jobs["job:" + x.id])
       .slice(-20)
       .map((x) => taskReport(jobs["job:" + x.id], x.type));
+    const subs = await S.get(items.map((x) => "subs:" + x.id));
+    out.subtitles = {
+      tracks: items
+        .flatMap((x) =>
+          isSub(x) ? [itemTrack(x)] : x.analysis?.subtitles || [],
+        )
+        .slice(0, 100)
+        .map(trackReport),
+      exports: items
+        .filter((x) => subs["subs:" + x.id])
+        .map((x) => exportReport(subs["subs:" + x.id])),
+    };
     await S.remove(test);
     out.storage = result[test] === 1;
     const rows = result["tab" + m.tab]?.items || [];
