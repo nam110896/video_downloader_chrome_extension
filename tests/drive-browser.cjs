@@ -1,5 +1,6 @@
 // Real Chromium with the real Companion. Google and Facebook host names are
 // mapped to this machine, so no real service is contacted.
+const { workerOf } = require("./worker.cjs");
 const { chromium } = require("playwright"),
   fs = require("fs"),
   os = require("os"),
@@ -93,7 +94,10 @@ assert(files[137].length > 9e6, "fixture too small");
 const mode = { slow: false, refuse: false };
 const log = [];
 const OPEN = "1OpenFileForTheTest0000000001",
-  LOCKED = "1LockedFileForTheTest00000001";
+  LOCKED = "1LockedFileForTheTest00000001",
+  ODD = "1OddAnswerFileForTheTest00001",
+  UNSHARED = "1UnsharedFileForTheTest000001",
+  LATE = "1LateAnswerFileForTheTest0001";
 const media = (id, itag, size) =>
   `https://rr1---sn-t.c.drive.google.com/videoplayback?id=${id}&itag=${itag}&expire=4000000000&sig=KEEP%2BME` +
   (size ? "&clen=" + files[itag].length : "");
@@ -197,6 +201,19 @@ const server = https.createServer(
         `<!doctype html><meta charset=utf-8><title>Bài giảng 1.mp4 - Google Drive</title><script>
         const x=new XMLHttpRequest();x.open("GET","https://workspacevideo-pa.clients6.google.com/v1/drive/media/${u.pathname.split("/")[3]}/playback?key=k");x.withCredentials=true;x.onload=()=>document.title+=" ";x.send()</script>`,
       );
+    const asks = u.pathname === "/uc" && u.searchParams.get("id");
+    // A refusal without a reason, until the server is well again.
+    if (asks === ODD && !mode.well) return send("text/html", "no", 403);
+    if (asks === UNSHARED)
+      return send("text/html", "<title>You need access</title>", 403);
+    if (asks === LATE || asks === ODD) {
+      const reply = () => {
+        res.setHeader("Content-Disposition", 'attachment; filename="x.mp4"');
+        ranged(files[22], "video/mp4");
+      };
+      if (asks === ODD) return reply();
+      return void setTimeout(reply, 6000);
+    }
     if (u.pathname === "/uc")
       return u.searchParams.get("id") === OPEN
         ? send(
@@ -236,9 +253,7 @@ const done = [];
     ],
   });
   try {
-    const sw =
-      ctx.serviceWorkers()[0] ||
-      (await ctx.waitForEvent("serviceworker", { timeout: 12000 }));
+    const sw = await workerOf(ctx);
     // Let Chrome name the files itself, as it does for a user.
     const control = await ctx.newCDPSession(ctx.pages()[0]);
     await control.send("Browser.setDownloadBehavior", { behavior: "default" });
@@ -347,7 +362,7 @@ const done = [];
     mode.slow = false;
     mode.refuse = true;
     await a.ui.getByText("Thử lại", { exact: true }).click();
-    await a.ui.getByText(/ERR_ACCESS_DENIED/).waitFor({ timeout: 15000 });
+    await a.ui.getByText(/ERR_DRIVE_LINK/).waitFor({ timeout: 15000 });
     mode.refuse = false;
     assert.equal(saved().length, 3);
     done.push("cancel and refusal");
@@ -368,7 +383,10 @@ const done = [];
     const b = await open(`https://drive.google.com/file/d/${LOCKED}/view`);
     await b.ui.getByText(/Chủ tệp đã tắt quyền/).waitFor({ timeout: 8000 });
     await b.ui.getByText(/Google: The owner has disabled/).waitFor();
-    assert.equal(await b.ui.locator("#list button", { hasText: "Tải video" }).count(), 0);
+    assert.equal(
+      await b.ui.locator("#list button", { hasText: "Tải video" }).isDisabled(),
+      true,
+    );
     const code = await b.ui.evaluate(() =>
       request("download", items[0], { quality: "v137" }).catch(
         (e) => e.message,
@@ -377,9 +395,36 @@ const done = [];
     assert.equal(code, "ERR_DRIVE_DENIED");
     done.push("locked file");
 
+    // An unclear refusal is not called the choice of the owner.
+    const o = await open(`https://drive.google.com/file/d/${ODD}/view`);
+    const save = o.ui.locator("#list").getByText("Tải video", { exact: true });
+    await o.ui.getByText(/Chưa rõ quyền tải.*ERR_DRIVE_UNKNOWN/).waitFor();
+    await o.ui.getByText("Google: HTTP 403").waitFor();
+    await o.ui.getByText(/Thông tin tìm thấy: .*1080p, 720p, tiếng/).waitFor();
+    assert(await save.isDisabled());
+    assert(!/Chủ tệp đã tắt/.test(await o.ui.locator("#list").innerText()));
+    if (process.env.SHOT) await o.ui.screenshot({ path: process.env.SHOT });
+    mode.well = true;
+    await o.ui.getByText("Kiểm tra lại", { exact: true }).click();
+    await o.ui.getByLabel("Chất lượng video").waitFor();
+    assert(await save.isEnabled());
+    // Not shared with this account.
+    const n = await open(`https://drive.google.com/file/d/${UNSHARED}/view`);
+    await n.ui.getByText(/chưa được chia sẻ.*ERR_DRIVE_ACCESS/).waitFor();
+    // The answer takes a while: the button waits for it.
+    const l = await open(`https://drive.google.com/file/d/${LATE}/view`);
+    const wait = l.ui.locator("#list").getByText("Tải video", { exact: true });
+    await l.ui.getByText(/Đang hỏi Google/).waitFor();
+    assert(await wait.isDisabled());
+    await l.ui.getByLabel("Chất lượng video").waitFor({ timeout: 12000 });
+    assert(await wait.isEnabled());
+    done.push("unknown, not shared and late answers");
+
     // Facebook: which post each source belongs to, and a preview.
     const c = await open("https://www.facebook.com/", 2500);
-    await c.ui.waitForFunction(() => items.length === 4 && names["1111111111111"]);
+    await c.ui.waitForFunction(
+      () => items.length === 4 && names["1111111111111"],
+    );
     const heads = await c.ui.evaluate(() =>
       items.map((x) => titleOf(x)).sort(),
     );
@@ -424,7 +469,9 @@ const done = [];
       let name;
       for (let i = 0; i < 80 && !name; i++) {
         await page.waitForTimeout(100);
-        name = saved().find((n) => /^VSD-Links.*\.txt$/.test(n) && !before.includes(n));
+        name = saved().find(
+          (n) => /^VSD-Links.*\.txt$/.test(n) && !before.includes(n),
+        );
       }
       return fs.readFileSync(out + "/" + name, "utf8");
     };
@@ -454,12 +501,18 @@ const done = [];
     done.push("link list");
     assert.deepEqual(errors, []);
     assert.equal(
-      await sw.evaluate(() => typeof transfers.size === "number" && transfers.size),
+      await sw.evaluate(
+        () => typeof transfers.size === "number" && transfers.size,
+      ),
       0,
     );
     console.log("Browser: " + done.join(", ") + " OK");
   } catch (e) {
-    console.error("Passed: " + done.join(", "), "\nFiles:", fs.readdirSync(out));
+    console.error(
+      "Passed: " + done.join(", "),
+      "\nFiles:",
+      fs.readdirSync(out),
+    );
     throw e;
   } finally {
     await ctx.close();

@@ -76,14 +76,26 @@ const messages = {
   ERR_STORAGE_FAILED:
     "Không truy cập được bộ nhớ. Xóa danh sách cũ rồi thử lại.",
   ERR_COMPANION_UPDATE:
-    "Companion đang dùng là bản cũ. Hãy thay thư mục Windows bằng bản trong gói Full 1.12.0.",
+    "Companion đang dùng là bản cũ. Hãy thay thư mục Windows bằng bản trong gói Full 1.12.1.",
   ERR_COMPANION_DISCONNECTED:
     "Chưa kết nối Companion. Mở Windows\\Companion.exe, phần mềm sẽ tự kết nối.",
   ERR_INVALID_MEDIA_URL: "Nguồn không còn hợp lệ. Quét lại tab đang phát.",
   ERR_BUSY: "Tác vụ đang chạy. Đợi hoàn tất hoặc hủy trước khi tải lại.",
   ERR_COPY: "Không sao chép được. Kiểm tra quyền clipboard.",
   ERR_DRIVE_DENIED:
-    "Google không cho tài khoản này tải tệp. Chủ tệp đã tắt quyền tải xuống hoặc chưa chia sẻ cho bạn. Hãy xin chủ tệp mở quyền tải.",
+    "Chủ tệp đã tắt quyền tải xuống, nên tiện ích không tải tệp này. Hãy xin chủ tệp mở quyền tải.",
+  ERR_DRIVE_ACCESS:
+    "Tài khoản Google đang dùng chưa được chia sẻ tệp này. Hãy đổi sang tài khoản được chia sẻ hoặc xin quyền truy cập.",
+  ERR_DRIVE_UNKNOWN:
+    "Chưa rõ quyền tải: Google không nói tệp được tải hay bị chặn. Hãy bấm Kiểm tra lại hoặc mở tệp trong Drive.",
+  ERR_DRIVE_CHECK:
+    "Chưa hỏi được Google vì lỗi mạng hoặc máy chủ. Đây không phải lỗi quyền tải. Hãy bấm Kiểm tra lại.",
+  ERR_DRIVE_MISSING:
+    "Google không tìm thấy tệp. Tệp có thể đã bị xóa hoặc đổi link. Hãy mở lại tệp trong Drive.",
+  ERR_DRIVE_UNSUPPORTED:
+    "Google cho tải tệp này, nhưng đây không phải video nên tiện ích không hỗ trợ. Hãy tải trong Google Drive.",
+  ERR_DRIVE_LINK:
+    "Google từ chối link của chất lượng này. Quyền tải tệp vẫn còn. Hãy tải lại trang Drive rồi thử lại, hoặc chọn Tệp gốc.",
   ERR_DRIVE_QUOTA:
     "Google báo tệp này đã hết lượt tải. Hãy thử lại sau vài giờ.",
   ERR_DRIVE_LOGIN:

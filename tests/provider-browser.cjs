@@ -1,5 +1,6 @@
 // Real Chromium: official-offline service, protected player, resume and update.
 // Every host name is mapped to this machine. No outside service is contacted.
+const { workerOf } = require("./worker.cjs");
 const { chromium } = require("playwright"),
   fs = require("fs"),
   os = require("os"),
@@ -143,9 +144,7 @@ const v=document.querySelector("video");await v.setMediaKeys(await a.createMedia
         "--load-extension=" + ext,
       ],
     });
-    const sw =
-      ctx.serviceWorkers()[0] ||
-      (await ctx.waitForEvent("serviceworker", { timeout: 12000 }));
+    const sw = await workerOf(ctx);
     await sw.evaluate(() => typeof detect);
     return [ctx, sw];
   };

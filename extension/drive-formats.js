@@ -1,4 +1,47 @@
-// What the player of Google Drive offers for one file. No network in this file.
+// What the player of Google Drive offers for one file, and what the answer of
+// Google about downloading means. No network in this file.
+const DRIVE = {
+  ALLOWED: "DOWNLOAD_ALLOWED",
+  RESTRICTED: "DOWNLOAD_RESTRICTED",
+  AUTH: "AUTH_REQUIRED",
+  UNKNOWN: "PERMISSION_UNKNOWN",
+};
+const DRIVE_REASONS = {
+  [DRIVE.RESTRICTED]: "ERR_DRIVE_DENIED",
+  [DRIVE.AUTH]: "ERR_DRIVE_LOGIN",
+  [DRIVE.UNKNOWN]: "ERR_DRIVE_UNKNOWN",
+};
+// Every reader goes through here. A missing or strange record means that the
+// permission is unknown: neither granted nor refused.
+function driveAccess(access) {
+  if (!access)
+    return { state: DRIVE.UNKNOWN, error: "", pending: true, ready: false };
+  const state = Object.values(DRIVE).includes(access.state)
+    ? access.state
+    : DRIVE.UNKNOWN;
+  const error = access.error || DRIVE_REASONS[state] || "";
+  return {
+    ...access,
+    state,
+    error,
+    pending: false,
+    ready: state === DRIVE.ALLOWED && !error,
+  };
+}
+// The official pages of a file: "download" or "view".
+function driveAddress(page, { id, user, key }) {
+  const down = page === "download";
+  const url = new URL(
+    down ? "/uc" : "/file/d/" + id + "/view",
+    "https://drive.google.com",
+  );
+  url.search = new URLSearchParams({
+    ...(down && { export: "download", id }),
+    ...(user && { authuser: user }),
+    ...(key && { resourcekey: key }),
+  });
+  return url.href;
+}
 const ITAGS = {
   18: [360, "av"],
   22: [720, "av"],

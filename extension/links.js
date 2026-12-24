@@ -42,7 +42,8 @@ function linkList(tabs, now = new Date()) {
           ["Loại", "Google Drive"],
           ["Thời lượng", x.drive.duration && x.drive.duration + " giây"],
         ];
-        const open = x.access?.state === "open";
+        const access = driveAccess(x.access);
+        const open = access.ready;
         put([
           ...base,
           ["Chất lượng", "Tệp gốc"],
@@ -51,16 +52,11 @@ function linkList(tabs, now = new Date()) {
             "Trạng thái",
             open
               ? "Tải được"
-              : messages[DRIVE_ERRORS[x.access?.state]] ||
-                "Chưa kiểm tra được quyền tải",
+              : messages[access.error] || "Chưa kiểm tra quyền tải",
           ],
           ["Cách tải", open && "Chrome, đang đăng nhập Google"],
           ["Trang xem", x.url],
-          [
-            "Link",
-            open &&
-              "https://drive.google.com/uc?export=download&id=" + x.drive.id,
-          ],
+          ["Link", open && driveAddress("download", { ...x.drive, user: "" })],
         ]);
         if (open)
           for (const s of x.drive.streams)
@@ -131,7 +127,7 @@ async function collectLinks(first) {
   const unchecked = (await read()).flatMap(([k, v]) =>
     /^tab\d+$/.test(k)
       ? (v.items || [])
-          .filter((x) => x.drive && !x.access)
+          .filter((x) => x.drive && !driveAccess(x.access).ready)
           .map((x) => [x, Number(k.slice(3))])
       : [],
   );

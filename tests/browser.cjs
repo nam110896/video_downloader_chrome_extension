@@ -1,3 +1,4 @@
+const { workerOf } = require("./worker.cjs");
 const { chromium } = require("playwright"),
   fs = require("fs"),
   path = require("path"),
@@ -136,9 +137,7 @@ const { chromium } = require("playwright"),
         "--load-extension=" + ext,
       ],
     });
-    const sw =
-      ctx.serviceWorkers()[0] ||
-      (await ctx.waitForEvent("serviceworker", { timeout: 12000 }));
+    const sw = await workerOf(ctx);
     ctx.on("console", (msg) =>
       console.log("console", msg.text().slice(0, 140)),
     );

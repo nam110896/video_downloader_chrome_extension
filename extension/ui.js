@@ -172,7 +172,7 @@ function renderStatus(a, x) {
     add(
       box,
       "p",
-      "Đã lưu hai tệp hình và tiếng riêng. Mở Companion 1.12.0 rồi bấm Ghép tệp để có một tệp MP4.",
+      "Đã lưu hai tệp hình và tiếng riêng. Mở Companion 1.12.1 rồi bấm Ghép tệp để có một tệp MP4.",
     );
   if (j.mediaQuality?.declared)
     add(
@@ -732,15 +732,30 @@ function preview(a, x, row) {
 }
 function driveCard(a, x, row, start, job, again) {
   const busy = active(job?.state);
-  const { state, size, note, unscanned } = x.access || {};
-  const closed = DRIVE_NOTES[state];
-  if (closed) {
-    add(a, "p", messages[closed]).className = "error";
-    if (note) add(a, "small", "Google: " + note);
-    btn(row, "Kiểm tra lại", () => request("drive", x).then(reload), true);
-    return () => x.url;
-  }
+  const { state, error, pending, ready, size, note, status, unscanned } =
+    driveAccess(x.access);
   const list = driveChoices(x.drive.streams);
+  if (!ready) {
+    add(
+      a,
+      "p",
+      pending ? "Đang hỏi Google về quyền tải tệp này…" : describe(error),
+    ).className = pending || state === DRIVE.UNKNOWN ? "" : "error";
+    if (note || status)
+      add(a, "small", "Google: " + (note || "HTTP " + status));
+    const facts = [
+      x.drive.duration && clock(x.drive.duration),
+      list.map((c) => (c.lines ? c.lines + "p" : "tiếng")).join(", "),
+    ].filter(Boolean);
+    if (state === DRIVE.UNKNOWN && facts.length)
+      add(a, "small", "Thông tin tìm thấy: " + facts.join(" · "));
+    btn(row, "Tải video", () => {}, true).disabled = true;
+    btn(row, "Kiểm tra lại", () => request("drive", x).then(reload));
+    btn(row, "Mở trong Drive", () =>
+      chrome.tabs.create({ url: driveAddress("view", x.drive) }),
+    );
+    return () => driveAddress("view", { ...x.drive, user: "" });
+  }
   const sel = document.createElement("select");
   a.insertBefore(sel, row);
   sel.setAttribute("aria-label", "Chất lượng video");
@@ -774,17 +789,12 @@ function driveCard(a, x, row, start, job, again) {
   // The link of the chosen version. A pair has two links.
   return () =>
     sel.value === "original"
-      ? "https://drive.google.com/uc?export=download&id=" + x.drive.id
+      ? driveAddress("download", { ...x.drive, user: "" })
       : list
           .find((c) => c.id === sel.value)
           .parts.map((p) => p.url)
           .join("\n");
 }
-const DRIVE_NOTES = {
-  denied: "ERR_DRIVE_DENIED",
-  quota: "ERR_DRIVE_QUOTA",
-  login: "ERR_DRIVE_LOGIN",
-};
 function providerCard(list, site) {
   $("state").textContent = "● " + site.name;
   $("count").textContent = "";
@@ -912,7 +922,12 @@ async function reload() {
   segments = data.segments || [];
   names = data.names || {};
   for (const x of items)
-    if (x.drive && !x.access && !asked.has(x.id) && asked.size < 10) {
+    if (
+      x.drive &&
+      !driveAccess(x.access).ready &&
+      !asked.has(x.id) &&
+      asked.size < 10
+    ) {
       asked.add(x.id);
       // The stored answer redraws the card.
       request("drive", x).catch(fail);
