@@ -1,0 +1,23 @@
+VIDEO STREAM DOWNLOADER 1.9.0 - CÀI ĐẶT
+
+1. Giải nén toàn bộ tệp ZIP vào một thư mục cố định, ví dụ D:\VideoDownloader.
+   Không chạy trực tiếp trong cửa sổ ZIP.
+
+2. Nhấp đúp Windows\Companion.exe và bấm "Kết nối với Chrome".
+   (Gói Chrome không có thư mục Windows. Khi đó bỏ qua bước này.)
+
+3. Mở Chrome, vào chrome://extensions
+   - Bật "Chế độ dành cho nhà phát triển" ở góc phải trên.
+   - Bấm "Tải tiện ích đã giải nén" và chọn thư mục extension.
+   Trang hướng dẫn sẽ tự mở và kiểm tra kết nối.
+
+SỬ DỤNG
+   Mở trang có video, bấm phát, bấm biểu tượng tiện ích, bấm "Tải MP4".
+
+NÂNG CẤP TỪ BẢN CŨ
+   Ở chrome://extensions, bấm Xóa tại tiện ích cũ, rồi làm lại 3 bước trên.
+   Chỉ cần làm vậy một lần khi lên 1.9.0.
+
+GỠ
+   Mở Companion.exe, bấm "Gỡ kết nối với Chrome", gỡ tiện ích trong Chrome
+   rồi xóa thư mục.
