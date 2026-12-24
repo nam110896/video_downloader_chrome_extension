@@ -71,7 +71,7 @@ async function sample(row) {
     .sort((a, b) => b.player.duration - a.player.duration);
   if (!matches.length)
     return result.blob
-      ? "Trình phát dùng blob. Xem Chẩn đoán trong tab."
+      ? "Trình phát dùng blob. Xem Trợ giúp trong tab."
       : result.visible
         ? "Chưa khớp video dài với phản hồi mạng."
         : "Chưa thấy video hiển thị. Mở tab và kiểm tra nút Play.";

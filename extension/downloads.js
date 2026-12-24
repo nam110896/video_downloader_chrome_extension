@@ -126,10 +126,11 @@ function turboStats(v) {
   };
 }
 // An older Companion closes on fields it does not know. Tell that apart from a missing one.
+const controls = ["pause", "resume", "cancel"];
 async function companionProblem() {
   try {
     const r = await chrome.runtime.sendNativeMessage(host, { action: "ping" });
-    if (r?.ok) return r.multi ? "" : "ERR_COMPANION_UPDATE";
+    if (r?.ok) return r.control ? "" : "ERR_COMPANION_UPDATE";
   } catch {
     warn("ERR_COMPANION_DISCONNECTED");
   }
@@ -166,7 +167,7 @@ function sendNative(key, x, quality, tab, title, options) {
           reject(Error("ERR_COMPANION_DISCONNECTED"));
           return;
         }
-        if (!r.oneClick || !r.multi) {
+        if (!r.oneClick || !r.control) {
           finished = true;
           port.disconnect();
           ports.delete(key);
@@ -581,6 +582,8 @@ async function handle(m) {
   if (m.action === "scan") return scanPlayers(m.tab);
   if (m.action === "ping") {
     const code = await companionProblem();
+    // The popup asks once per browser session while everything works.
+    await S.set({ companion: !code });
     if (code) throw Error(code);
     return true;
   }
@@ -613,11 +616,11 @@ async function handle(m) {
     Live.app(m.tab, x, "extension", m.stage, m.status, m.code);
     return;
   }
-  if (x.blockedByPlayer && m.action !== "cancel") {
+  if (x.blockedByPlayer && !controls.includes(m.action)) {
     Live.app(m.tab, x, "extension", "format", 0, "protected");
     throw Error("ERR_DRM_PROTECTED");
   }
-  if (x.unverified && m.action !== "cancel") {
+  if (x.unverified && !controls.includes(m.action)) {
     Live.app(m.tab, x, "extension", "playlist", 0, "ERR_INVALID_MEDIA_URL");
     throw Error("ERR_INVALID_MEDIA_URL");
   }
@@ -644,8 +647,11 @@ async function handle(m) {
       await exportSubtitles(x, m).catch((e) => warn(problem(e)));
     return start(x, m);
   }
-  if (m.action === "cancel") {
+  if (controls.includes(m.action)) {
     const j = await jobFor("job:" + x.id);
+    const port = ports.get("job:" + x.id);
+    if (port && active(j?.state)) return port.postMessage({ action: m.action });
+    if (m.action !== "cancel") throw Error("ERR_COMPANION_DISCONNECTED");
     if (j?.downloadId && active(j.state))
       return chrome.downloads.cancel(j.downloadId);
   }
@@ -654,9 +660,11 @@ async function handle(m) {
 chrome.runtime.onMessage.addListener((m, s, reply) => {
   const manager =
     s.url?.split("#")[0] === chrome.runtime.getURL("servers.html");
+  const guide =
+    m?.action === "ping" && s.url === chrome.runtime.getURL("setup.html");
   if (
     s.id !== chrome.runtime.id ||
-    (!manager && s.url !== chrome.runtime.getURL("index.html"))
+    (!manager && !guide && s.url !== chrome.runtime.getURL("index.html"))
   )
     return false;
   if (m?.batch && !manager) return false;

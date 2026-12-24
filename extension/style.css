@@ -31,7 +31,7 @@
   display: none !important;
 }
 html {
-  width: 440px;
+  width: 400px;
   min-width: 380px;
   background: var(--bg);
 }
@@ -46,7 +46,6 @@ body {
   max-height: 570px;
 }
 header,
-nav,
 footer,
 .row,
 .line,
@@ -56,24 +55,23 @@ label {
   gap: 8px;
 }
 header,
-nav,
 footer,
 #prefs,
+#notice,
 #alert {
   flex: none;
 }
 header {
   background: #102e44;
   color: white;
-  padding: 15px 16px;
-  gap: 12px;
+  padding: 12px 14px;
+  gap: 10px;
 }
-header svg {
-  width: 36px;
+header > svg {
+  width: 32px;
   flex: none;
 }
 header div,
-nav select,
 .line strong {
   flex: 1;
 }
@@ -82,20 +80,41 @@ h1 {
   margin: 0;
   white-space: nowrap;
 }
-#state {
+#state,
+#count {
   color: #a2e9d6;
   font-size: 12px;
 }
-#settings {
+#count:not(:empty)::before {
+  content: " · ";
+}
+.icon {
   background: #26455c;
   color: white;
-  font-size: 20px;
   width: 36px;
-  padding: 0;
+  height: 36px;
+  padding: 8px;
 }
-nav {
-  padding: 12px;
-  gap: 6px;
+.icon svg {
+  display: block;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.icon[aria-busy] svg {
+  animation: turn 0.9s linear infinite;
+}
+@keyframes turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .icon[aria-busy] svg {
+    animation: none;
+  }
 }
 button,
 input,
@@ -108,7 +127,7 @@ select {
   border-radius: 9px;
   border: 1px solid transparent;
   background: var(--soft);
-  color: inherit;
+  color: var(--ink);
   padding: 6px 10px;
   max-width: 100%;
   cursor: pointer;
@@ -145,7 +164,7 @@ main {
   min-height: 0;
   overflow-y: auto;
   scrollbar-width: thin;
-  padding: 3px 12px 10px;
+  padding: 12px;
   overscroll-behavior: contain;
 }
 article,
@@ -184,9 +203,6 @@ summary,
 summary {
   cursor: pointer;
 }
-summary::before {
-  content: "ⓘ  ";
-}
 b {
   background: var(--tag);
   color: var(--accent);
@@ -204,12 +220,26 @@ article select {
   width: 100%;
 }
 progress {
-  accent-color: #099e82;
+  appearance: none;
+  display: block;
   width: 100%;
   height: 8px;
+  margin-top: 8px;
+}
+progress::-webkit-progress-bar {
+  background: var(--soft);
+  border-radius: 4px;
+}
+progress::-webkit-progress-value {
+  background: #099e82;
+  border-radius: 4px;
+}
+.status > strong {
+  color: var(--ink);
+  font-size: 13px;
 }
 #prefs {
-  margin: 0 12px 8px;
+  margin: 12px 12px 0;
 }
 label,
 footer {
@@ -231,7 +261,7 @@ footer {
   padding: 10px 14px;
 }
 #alert {
-  padding: 7px 14px;
+  padding: 9px 14px 0;
   color: var(--accent);
   font-size: 12px;
 }
@@ -242,13 +272,6 @@ footer {
 .empty {
   text-align: center;
   padding: 28px 10px;
-}
-.empty b {
-  display: inline-block;
-  font-size: 22px;
-  padding: 7px 15px;
-  margin-bottom: 12px;
-  border-radius: 14px;
 }
 .empty p {
   max-width: 275px;
@@ -291,16 +314,6 @@ footer {
 #recent p {
   overflow-wrap: anywhere;
 }
-#diagnostics {
-  color: var(--accent);
-  background: var(--tag);
-}
-footer:has(#multi:not([hidden])) #count {
-  font-size: 11px;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  overflow: hidden;
-}
 #panel .row {
   flex-wrap: wrap;
 }
@@ -317,9 +330,6 @@ footer:has(#multi:not([hidden])) #count {
   overflow-wrap: anywhere;
   font-size: 11px;
 }
-#exportReport {
-  width: 100%;
-}
 .subs label {
   margin: 7px 0 0;
   font-size: 12px;
@@ -332,4 +342,63 @@ footer:has(#multi:not([hidden])) #count {
   flex: 1;
   width: auto;
   margin: 0;
+}
+summary {
+  font-weight: 600;
+  padding: 3px 0;
+}
+.line strong {
+  font-size: 15px;
+}
+article > .row > .primary {
+  flex: 1 0 100%;
+  min-height: 42px;
+  font-size: 15px;
+}
+article > .row > button:not(.primary) {
+  flex: 1;
+}
+.more article {
+  margin-top: 10px;
+}
+#notice {
+  margin: 12px 12px 0;
+  padding: 11px 13px;
+  border-radius: 14px;
+  background: var(--tag);
+}
+#notice p {
+  margin: 0 0 9px;
+  color: var(--ink);
+  font-size: 13px;
+}
+#version {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--dim);
+}
+#panel ul {
+  margin: 0;
+  padding-left: 18px;
+}
+footer button {
+  flex: 1 1 auto;
+  background: none;
+  color: var(--ink);
+  padding: 6px 4px;
+  font-size: 12px;
+}
+footer button:hover {
+  background: var(--soft);
+}
+footer {
+  flex-wrap: nowrap;
+  gap: 4px;
+  padding: 7px 10px;
+}
+summary::before {
+  content: "▸  ";
+}
+[open] > summary::before {
+  content: "▾  ";
 }

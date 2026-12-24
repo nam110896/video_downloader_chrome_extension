@@ -56,6 +56,23 @@ const { chromium } = require("playwright"),
       ctx.serviceWorkers()[0] ||
       (await ctx.waitForEvent("serviceworker", { timeout: 12000 }));
     await sw.evaluate(() => typeof detect);
+    // The Companion registers this ID without asking the user for it.
+    const main = fs.readFileSync(
+      path.resolve(__dirname, "../companion/main.py"),
+      "utf8",
+    );
+    assert(main.includes("ORIGIN='" + new URL(".", sw.url()).href + "'"));
+    let guide;
+    for (const end = Date.now() + 8000; !guide && Date.now() < end; ) {
+      guide = ctx.pages().find((x) => x.url().endsWith("/setup.html"));
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    // No Companion on this machine, so the page says how to connect one.
+    await guide.locator("#result.error").waitFor({ timeout: 8000 });
+    assert.match(
+      await guide.locator("#result").innerText(),
+      /Kết nối với Chrome/,
+    );
     const p = await ctx.newPage();
     await p.goto("http://127.0.0.1:" + server.address().port);
     await p.waitForTimeout(1200);
@@ -79,7 +96,7 @@ const { chromium } = require("playwright"),
       await sync();
     }, key);
     const card = ui.locator("article").filter({ hasText: "HLS" }).first();
-    await card.getByText("Phân tích", { exact: true }).click();
+    await card.getByText("Chọn chất lượng", { exact: true }).click();
     await card.getByLabel("Chất lượng video").waitFor();
     assert.match(
       await card.getByLabel("Chất lượng video").innerText(),
@@ -102,7 +119,9 @@ const { chromium } = require("playwright"),
       "1\r\n00:00:01,000 --> 00:00:02,500\r\nXin chào thế giới\r\n",
     ]);
     assert.deepEqual(errors, []);
-    console.log("Browser: 720p60, <track> and HLS subtitles saved as SRT OK");
+    console.log(
+      "Browser: fixed ID, setup page, 720p60, <track> and HLS subtitles saved as SRT OK",
+    );
   } finally {
     await ctx?.close();
     server.close();

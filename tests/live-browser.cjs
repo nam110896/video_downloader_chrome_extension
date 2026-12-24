@@ -133,7 +133,7 @@ const server = http.createServer((req, res) => {
     );
     await ui.locator("#diagnostics").click();
     const quick = ui.waitForEvent("download");
-    await ui.locator("#exportQuick").click();
+    await ui.evaluate(() => exportReport());
     assert((await quick).suggestedFilename().endsWith(".txt"));
     console.log(
       "Actual Chromium TXT export: two player HTTP 200, one segment HTTP 206, one extension HTTP 403, one URL change, redaction passed",

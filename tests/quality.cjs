@@ -244,6 +244,7 @@ const chrome = {
             oneClick: true,
             turbo: true,
             multi: true,
+            control: true,
           }),
         );
       },
@@ -508,7 +509,7 @@ const seen = (url, type = "media", extra = []) =>
     ],
   );
   assert.equal(subs.exports[0].results[1].error, "ERR_SUBTITLE_ACCESS_DENIED");
-  chrome.runtime.sendNativeMessage = async () => ({ ok: true, multi: true });
+  chrome.runtime.sendNativeMessage = async () => ({ ok: true, control: true });
   assert((await msg("merge")).ok);
   assert.deepEqual(plain(native.at(-1)), { action: "merge" });
   for (const [url, ok] of [

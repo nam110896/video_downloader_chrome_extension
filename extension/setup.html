@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>Bắt đầu với Video Stream Downloader</title>
+    <link rel="stylesheet" href="setup.css" />
+  </head>
+  <body>
+    <main>
+      <h1>Sẵn sàng tải video trong 3 bước</h1>
+      <ol>
+        <li id="pin">
+          <h2>Ghim tiện ích lên thanh công cụ</h2>
+          <p>
+            Bấm biểu tượng mảnh ghép ở góc phải trên của Chrome, rồi bấm ghim
+            cạnh Video Stream Downloader.
+          </p>
+          <p class="done" hidden>✓ Đã ghim</p>
+        </li>
+        <li id="companion">
+          <h2>Kết nối Companion trên Windows</h2>
+          <p>
+            Cần cho phim dạng HLS hoặc DASH, tức là phần lớn trang xem phim.
+            Video MP4 thường thì không cần.
+          </p>
+          <p>
+            Trong thư mục bạn đã giải nén, mở <b>Windows</b>, nhấp đúp
+            <b>Companion.exe</b> rồi bấm <b>Kết nối với Chrome</b>. Sau đó quay
+            lại trang này.
+          </p>
+          <p>
+            Companion chưa có chữ ký số nên Windows có thể hỏi lại. Chỉ chạy tệp
+            lấy từ nguồn bạn tin tưởng và không tắt phần mềm bảo vệ.
+          </p>
+          <button id="check">Kiểm tra kết nối</button>
+          <p id="result" role="status"></p>
+        </li>
+        <li>
+          <h2>Tải thử</h2>
+          <p>
+            Mở trang có video bạn được phép lưu, bấm phát, bấm biểu tượng tiện
+            ích rồi bấm <b>Tải MP4</b>. Tệp nằm trong thư mục Downloads.
+          </p>
+        </li>
+      </ol>
+      <p>
+        Mở lại trang này bất cứ lúc nào: bấm biểu tượng tiện ích, chọn Trợ giúp,
+        rồi chọn Hướng dẫn cài đặt.
+      </p>
+    </main>
+    <script src="shared.js"></script>
+    <script src="setup.js"></script>
+  </body>
+</html>

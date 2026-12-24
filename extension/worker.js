@@ -258,7 +258,13 @@ function alarm() {
     .create("clean", { periodInMinutes: 5 })
     .catch(() => warn("ERR_STORAGE_FAILED"));
 }
-chrome.runtime.onInstalled.addListener(alarm);
+chrome.runtime.onInstalled.addListener((d) => {
+  alarm();
+  if (d?.reason === "install")
+    chrome.tabs
+      .create({ url: chrome.runtime.getURL("setup.html") })
+      .catch(() => warn("ERR_STORAGE_FAILED"));
+});
 chrome.runtime.onStartup.addListener(alarm);
 chrome.alarms.onAlarm.addListener(() =>
   serialize(async () => {

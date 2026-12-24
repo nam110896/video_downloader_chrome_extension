@@ -9,11 +9,11 @@ const messages = {
     "Nguồn không được hỗ trợ. Hãy thử một bản video khác.",
   ERR_DRM_PROTECTED: "Có dấu hiệu mã hóa. Chỉ sử dụng nguồn không được bảo vệ.",
   ERR_DOWNLOAD_FAILED:
-    "Tải không thành công nhưng chưa rõ nguyên nhân. Bấm Xuất TXT để lấy báo cáo, rồi thử lại.",
+    "Tải không thành công nhưng chưa rõ nguyên nhân. Lưu báo cáo lỗi trong Trợ giúp, rồi thử lại.",
   ERR_MANIFEST_FETCH:
     "Không tải được playlist. Phát lại video để làm mới nguồn rồi thử lại.",
   ERR_MANIFEST_PARSE:
-    "Không hiểu nội dung playlist. Bấm Phân tích để xem chi tiết hoặc chọn nguồn khác.",
+    "Không hiểu nội dung playlist. Phát lại video hoặc chọn nguồn khác.",
   ERR_QUALITY_NOT_FOUND:
     "Playlist không còn chất lượng đã chọn. Bấm Đọc lại rồi chọn lại.",
   ERR_AUDIO_NOT_FOUND:
@@ -45,7 +45,7 @@ const messages = {
   ERR_AUDIO_DOWNLOAD:
     "Không tải được dữ liệu tiếng. Phát lại video rồi bấm Thử lại.",
   ERR_CHROME_DOWNLOAD_INTERRUPTED:
-    "Chrome ngắt lượt tải. Kiểm tra mạng và Lịch sử tải rồi thử lại.",
+    "Chrome ngắt lượt tải. Kiểm tra mạng và mục Đã tải rồi thử lại.",
   ERR_REDIRECT_BLOCKED:
     "Máy chủ chuyển hướng sang địa chỉ khác. Companion không đi theo để bảo vệ máy. Chọn nguồn khác.",
   ERR_URL_EXPIRED:
@@ -72,9 +72,9 @@ const messages = {
   ERR_STORAGE_FAILED:
     "Không truy cập được bộ nhớ. Xóa danh sách cũ rồi thử lại.",
   ERR_COMPANION_UPDATE:
-    "Companion đang dùng là bản cũ. Hãy thay thư mục Windows bằng bản trong gói Full 1.8.0.",
+    "Companion đang dùng là bản cũ. Hãy thay thư mục Windows bằng bản trong gói Full 1.9.0.",
   ERR_COMPANION_DISCONNECTED:
-    "Chưa kết nối Companion. Mở Companion.exe và đăng ký ID tiện ích.",
+    "Chưa kết nối Companion. Mở Windows\\Companion.exe và bấm Kết nối với Chrome.",
   ERR_INVALID_MEDIA_URL: "Nguồn không còn hợp lệ. Quét lại tab đang phát.",
   ERR_BUSY: "Tác vụ đang chạy. Đợi hoàn tất hoặc hủy trước khi tải lại.",
   ERR_COPY: "Không sao chép được. Kiểm tra quyền clipboard.",

@@ -1,0 +1,106 @@
+:root {
+  color-scheme: light dark;
+  --bg: #f2f5f9;
+  --card: white;
+  --ink: #132e43;
+  --dim: #51687a;
+  --line: #dce4eb;
+  --accent: #006856;
+  --err: #af3122;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #101b27;
+    --card: #1a2b3c;
+    --ink: #f2f7fc;
+    --dim: #b4c8d7;
+    --line: #35485b;
+    --accent: #7bedd0;
+    --err: #ffab9f;
+  }
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font:
+    16px/1.6 "Segoe UI",
+    system-ui,
+    sans-serif;
+}
+main {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 48px 20px;
+}
+h1 {
+  font-size: 28px;
+  line-height: 1.25;
+  text-wrap: balance;
+}
+h2 {
+  font-size: 18px;
+  margin: 0;
+}
+ol {
+  list-style: none;
+  padding: 0;
+  counter-reset: step;
+}
+li {
+  counter-increment: step;
+  position: relative;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 20px 22px 14px 66px;
+  margin-bottom: 14px;
+}
+li::before {
+  content: counter(step);
+  position: absolute;
+  left: 20px;
+  top: 19px;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: #007361;
+  color: white;
+  font-weight: 600;
+  text-align: center;
+  line-height: 30px;
+}
+li.ok::before {
+  content: "✓";
+}
+p {
+  margin: 8px 0;
+  color: var(--dim);
+}
+p b {
+  color: var(--ink);
+}
+button {
+  font: inherit;
+  font-weight: 600;
+  background: #007361;
+  color: white;
+  border: 0;
+  border-radius: 9px;
+  padding: 9px 16px;
+  cursor: pointer;
+}
+button:disabled {
+  opacity: 0.6;
+}
+button:focus-visible {
+  outline: 3px solid #419bf3;
+  outline-offset: 2px;
+}
+.done {
+  color: var(--accent);
+  font-weight: 600;
+}
+.error {
+  color: var(--err);
+}
