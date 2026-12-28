@@ -26,7 +26,7 @@ function showLive(live) {
   for (const [actor, label] of [
     ["player", "Trình phát"],
     ["extension", "Extension"],
-    ["companion", "Companion"],
+    
   ]) {
     const parts = [200, 206, 401, 403, 404].map(
       (n) =>
@@ -86,7 +86,7 @@ function showTasks(tasks = []) {
       ["Loại playlist", kind[t.manifest] || t.manifest],
       ["Nơi tải", BACKENDS[t.backend]],
       [
-        "Companion",
+        "Tác vụ cũ",
         { connected: "Đã kết nối", disconnected: "Mất kết nối" }[t.companion],
       ],
       [
@@ -125,8 +125,8 @@ function reportText() {
     "Each entry in tasks lists numbered pipeline stages 1-11, the failing stage, fixed error codes, the Chrome interruption reason or FFmpeg exit code, and the output check. A stage that is absent was not reached. " +
     "ERR_HTTP_* codes state only the answer of the server: the cause is unknown unless reason is set. failure.manifest tells the first playlist from the child playlists. " +
     "No HTTP status means none was observed. Correlation is by playlist host/path within this session, not evidence of single-use tokens. " +
-    "Companion events describe the selected parent playlist; child requests have their own stage. A protection_marker_unverified event means a conservative byte-pattern guard stopped processing, not confirmed DRM.\n" +
-    "Ask AI to compare player/extension/companion, identify the failing stage, and list missing evidence without assuming DRM or token replay restrictions.\n\n" +
+    "Browser events describe the observed playlist; child requests have their own stage. A protection_marker_unverified event means a conservative byte-pattern guard stopped processing, not confirmed DRM.\n" +
+    "Ask AI to compare player and extension, identify the failing stage, and list missing evidence without assuming DRM or token replay restrictions.\n\n" +
     scrub(JSON.stringify(lastReport, null, 2))
   );
 }
@@ -294,7 +294,6 @@ function setupPanel() {
     $("list").hidden = open;
     $("refresh").hidden = open;
     $("settings").hidden = open;
-    $("notice").hidden = true;
     $("prefs").hidden = true;
     $("settings").setAttribute("aria-expanded", "false");
     if (open) await inspect();

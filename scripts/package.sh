@@ -1,32 +1,27 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-root="$PWD"
-tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
-if [[ -z "${RUNTIME_CACHE:-}" ]]; then
-  RUNTIME_CACHE="$tmp/download"
-  mkdir -p "$RUNTIME_CACHE"
-  (
-    cd "$RUNTIME_CACHE"
-    curl --retry 3 -fsSL https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip -o python.zip
-    python -m pip download --platform win_amd64 --python-version 312 --only-binary=:all: PySide6-Essentials==6.8.3 defusedxml==0.7.1 imageio-ffmpeg==0.8.2
-    npm pack --ignore-scripts @ffprobe-installer/win32-x64@5.1.0
-  )
-fi
-mkdir -p "$tmp/input" "$tmp/app/Windows" release
-while read -r hash name; do cp "$RUNTIME_CACHE/$name" "$tmp/input/"; done < scripts/runtime.sha256
-(cd "$tmp/input" && sha256sum -c "$root/scripts/runtime.sha256")
-cp -r extension companion HUONG-DAN.txt README.md "$tmp/app/"
-cp -r Windows/licenses "$tmp/app/Windows/"
-cd "$tmp/app"
-python -m ziglang cc -target x86_64-windows-gnu -municode -Wl,--subsystem,windows -Os -s companion/launcher.c -lshell32 -luser32 -o Windows/Companion.exe
-python companion/portable.py "$tmp/input"
-for file in Companion.exe ffmpeg.exe ffprobe.exe python312.dll PySide6/plugins/platforms/qwindows.dll; do test -s "Windows/$file"; done
-zip -q -r "$tmp/VideoStreamDownloader-1.15.4-Chrome.zip" extension HUONG-DAN.txt README.md
-zip -q -1 -r "$tmp/VideoStreamDownloader-1.15.4-Full-Win64.zip" extension Windows HUONG-DAN.txt README.md -x '*__pycache__*' '*.pyc'
-for file in "$tmp"/*.zip; do unzip -tq "$file"; done
-cd "$root/release"
-cp "$tmp"/*.zip .
-cp ../releases/v1.15.4.md .
-sha256sum VideoStreamDownloader-1.15.4-{Chrome,Full-Win64}.zip > SHA256SUMS.txt
+python3 - <<'PY'
+from pathlib import Path
+from zipfile import ZipFile, ZIP_DEFLATED
+import json, hashlib
+
+root=Path(".")
+version=json.loads((root/"extension/manifest.json").read_text(encoding="utf-8"))["version"]
+out=root/"release"
+out.mkdir(exist_ok=True)
+package=out/f"VideoStreamDownloader-{version}-Chrome-Only.zip"
+with ZipFile(package,"w",compression=ZIP_DEFLATED) as z:
+    for p in sorted((root/"extension").rglob("*")):
+        if p.is_file(): z.write(p,p.as_posix())
+    for name in ["HUONG-DAN.txt","TEST-REPORT.md"]: z.write(name,name)
+with ZipFile(package) as z:
+    assert z.testzip() is None
+    manifest=json.loads(z.read("extension/manifest.json"))
+    assert manifest["version"]==version
+    assert "nativeMessaging" not in manifest["permissions"]
+    assert all(not n.lower().endswith((".exe",".dll",".py",".wasm")) for n in z.namelist())
+(out/"SHA256SUMS.txt").write_text(hashlib.sha256(package.read_bytes()).hexdigest()+"  "+package.name+"\n")
+(out/f"v{version}.md").write_bytes((root/"releases"/f"v{version}.md").read_bytes())
+print(package)
+PY

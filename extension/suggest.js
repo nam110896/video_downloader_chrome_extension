@@ -146,7 +146,7 @@ const Suggest = (() => {
     if (!on || providerOf(sender.url) || !Array.isArray(m.videos)) return [];
     const data = await jobFor("tab" + tab.id);
     const items = (data?.items || []).filter(
-      (x) => !excludedItem(x) && x.frame === frameId && !isSub(x) && x.id,
+      (x) => !excludedItem(x) && x.frame === frameId && !isSub(x) && !isAudio(x) && x.id,
     );
     const adapter = adapterFor(new URL(sender.url || tab.url).hostname);
     const list = m.videos.slice(0, 6).map((v) => ({
@@ -256,7 +256,7 @@ const Suggest = (() => {
       type: "basic",
       iconUrl: chrome.runtime.getURL("icon.png"),
       title: "Đã phát hiện video",
-      message: "Bấm nút Tải video trên trang hoặc biểu tượng tiện ích.",
+      message: "Bấm nút trên trang hoặc biểu tượng tiện ích để xem nguồn và chất lượng.",
       silent: true,
     });
   }
@@ -325,7 +325,7 @@ const Suggest = (() => {
       if (/^tab\d+$/.test(k))
         await badge(
           Number(k.slice(3)),
-          v.items.filter((x) => !excludedItem(x) && !isSub(x) && !x.group)
+          v.items.filter((x) => !excludedItem(x) && !isSub(x) && !isAudio(x) && !x.group)
             .length,
         );
   }

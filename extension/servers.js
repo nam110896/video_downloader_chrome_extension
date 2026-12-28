@@ -66,7 +66,7 @@ async function sample(row) {
         x.player.area >= 320 * 160 &&
         x.player.duration >= 120 &&
         x.player.ready >= 1 &&
-        !isSub(x),
+        !isSub(x) && !isAudio(x),
     )
     .sort((a, b) => b.player.duration - a.player.duration);
   if (!matches.length)

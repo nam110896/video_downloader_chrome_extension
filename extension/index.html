@@ -47,22 +47,6 @@
       <label
         >Tự động phát hiện video<input type="checkbox" id="enabled"
       /></label>
-      <label
-        >Tốc độ tải<select id="threads">
-          <option value="4">Nhẹ · máy hoặc mạng yếu</option>
-          <option value="8">Vừa · nên dùng</option>
-          <option value="16">Nhanh · mạng khỏe</option>
-        </select></label
-      >
-      <label
-        >Ghi chất lượng vào tên tệp<input type="checkbox" id="nameQuality"
-      /></label>
-      <label
-        >Lưu MKV khi hình không hợp MP4<input type="checkbox" id="mkv"
-      /></label>
-      <label
-        >Tự ghép hình và tiếng<input type="checkbox" id="autoMerge"
-      /></label>
       <details id="smartPrefs">
         <summary>Gợi ý tải khi lướt web</summary>
         <label>Tự gợi ý khi lướt web<input type="checkbox" id="smart" /></label>
@@ -117,7 +101,6 @@
             <option value="360">Tối đa 360p</option>
           </select></label
         >
-        <label>Ngôn ngữ tiếng<select id="preferAudio"></select></label>
         <label>Ngôn ngữ phụ đề<select id="preferSubs"></select></label>
       </details>
       <details>
@@ -141,13 +124,9 @@
         <button id="clear">Xóa danh sách nguồn</button>
       </details>
       <div class="row">
-        <button id="connect">Kiểm tra Companion</button>
+        <span>Chrome độc lập</span>
         <span id="version"></span>
       </div>
-    </section>
-    <section id="notice" hidden aria-label="Cần cài Companion">
-      <p id="noticeText"></p>
-      <button id="noticeGuide" class="primary">Xem cách cài</button>
     </section>
     <div id="alert" role="status" aria-live="polite" hidden></div>
     <main id="list" aria-label="Danh sách nguồn">
@@ -157,7 +136,7 @@
       <h2>Trợ giúp</h2>
       <ul>
         <li>Không thấy video: bấm phát, chờ vài giây rồi bấm Quét lại.</li>
-        <li>Phim dạng HLS hoặc DASH cần Companion trên Windows.</li>
+        <li>HLS/DASH: xem playlist và chất lượng; không xuất MP4 trực tiếp trong bản này.</li>
         <li>Nội dung có DRM hoặc bị máy chủ từ chối thì không tải được.</li>
       </ul>
       <div class="row">
@@ -198,8 +177,6 @@
     <footer>
       <button id="record" title="Ghi hình và tiếng của tab này">
         Ghi màn hình</button
-      ><button id="merge" title="Ghép tệp hình và tệp tiếng có sẵn trên máy">
-        Ghép tệp</button
       ><button id="history" title="Lịch sử tải của Chrome">Đã tải</button
       ><button id="multi" hidden>3 server</button
       ><button id="diagnostics" aria-controls="panel" aria-expanded="false">
@@ -213,6 +190,7 @@
     <script src="subtitles.js"></script>
     <script src="adapters.js"></script>
     <script src="panel.js"></script>
+    <script src="media-info.js"></script>
     <script src="ui.js"></script>
   </body>
 </html>

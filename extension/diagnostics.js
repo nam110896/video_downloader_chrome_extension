@@ -107,6 +107,9 @@ function reportResponse(d, reason) {
     .toLowerCase();
   const mime = [
     "video/mp4",
+    "audio/mp4",
+    "audio/mpeg",
+    "audio/aac",
     "video/mp2t",
     "video/webm",
     "application/octet-stream",
@@ -130,6 +133,9 @@ function reportResponse(d, reason) {
       "mov",
       "webm",
       "m4v",
+      "m4a",
+      "mp3",
+      "aac",
       "hls",
       "dash",
       "srt",

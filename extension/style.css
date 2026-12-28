@@ -459,3 +459,36 @@ article > video {
   white-space: normal;
   overflow: visible;
 }
+
+/* Browser-only source dashboard */
+html { width: 450px; min-width: 390px; }
+.page-information { border-top: 3px solid var(--accent); }
+.media-page-title { font-size: 15px; line-height: 1.35; overflow-wrap: anywhere; margin: 0 0 10px; }
+.info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+.info-grid > div { background: var(--soft); border-radius: 8px; padding: 8px; overflow-wrap: anywhere; }
+.info-grid small { display:block; font-size: 11px; color:var(--dim); }
+.info-grid b { display:block; font-size: 13px; }
+.recommended-source { border: 1px solid var(--accent); background: var(--card); }
+.recommended-source h2 { color:var(--accent); font-size: 21px; margin:4px 0; }
+.quality-highlight { color:var(--accent); font-weight:700; margin: 9px 0; }
+.quality-table { border-collapse:collapse; width:100%; font-size:11px; margin:8px 0; }
+.quality-table th { text-align:left; color:var(--dim); font-weight:600; background:var(--soft); }
+.quality-table th,.quality-table td { padding:6px 4px; border-bottom:1px solid var(--line); }
+.quality-table .selected-quality { background:var(--tag); font-weight:700; }
+
+.youtube-inspector progress {
+  display: block;
+  width: 100%;
+  height: 6px;
+  margin: 12px 0 8px;
+  accent-color: var(--accent);
+}
+.youtube-inspector small { display: block; margin-top: 6px; }
+.youtube-downloads button {
+  white-space: normal;
+  width: 100%;
+  margin: 5px 0;
+  text-align: center;
+}
+.youtube-downloads h2 { margin: 0 0 8px; font-size: 15px; }
+.youtube-downloads p { margin: 8px 0; line-height: 1.4; }

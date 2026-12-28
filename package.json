@@ -1,17 +1,18 @@
 {
- "name": "video-stream-downloader",
- "version": "1.15.4",
- "private": true,
- "scripts": {
-  "lint": "eslint extension && prettier --check extension",
-  "test": "node tests/unit.cjs && node tests/quality.cjs && node tests/live.cjs && node tests/record-errors.cjs && node tests/popup.cjs && node tests/provider.cjs && node tests/discover.cjs && node tests/facebook.cjs && node tests/pieces.cjs && node tests/http.cjs",
-  "test:e2e": "node tests/browser.cjs && node tests/subtitle-browser.cjs && node tests/provider-browser.cjs && node tests/discover-browser.cjs && node tests/live-browser.cjs"
- },
- "devDependencies": {
-  "eslint": "9.39.5",
-  "globals": "16.5.0",
-  "jsdom": "31.3.0",
-  "playwright": "1.56.1",
-  "prettier": "3.6.2"
- }
+  "name": "video-stream-downloader",
+  "version": "1.16.1",
+  "private": true,
+  "scripts": {
+    "lint": "node scripts/check-syntax.cjs",
+    "test": "node tests/worker-unit.cjs && node tests/chrome-only.cjs && node tests/render-smoke.cjs && node tests/provider.cjs && node tests/discover.cjs && node tests/facebook.cjs && node tests/live.cjs && node tests/record-errors.cjs && node tests/http.cjs",
+    "test:dom": "node tests/unit.cjs && node tests/quality.cjs",
+    "package": "bash scripts/package.sh"
+  },
+  "devDependencies": {
+    "eslint": "9.39.5",
+    "globals": "16.5.0",
+    "jsdom": "31.3.0",
+    "playwright": "1.56.1",
+    "prettier": "3.6.2"
+  }
 }

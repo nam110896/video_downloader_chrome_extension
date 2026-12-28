@@ -1,34 +1,38 @@
-VIDEO STREAM DOWNLOADER 1.15.4 - CÀI ĐẶT
+VIDEO STREAM DOWNLOADER 1.16.1 — CHROME ĐỘC LẬP
 
-1. Giải nén toàn bộ tệp ZIP vào một thư mục cố định, ví dụ D:\VideoDownloader.
-   Không chạy trực tiếp trong cửa sổ ZIP.
+Cài đặt
+1. Giải nén ZIP vào thư mục cố định.
+2. Mở chrome://extensions/, bật Developer mode (Chế độ nhà phát triển).
+3. Load unpacked (Tải tiện ích đã giải nén), chọn thư mục extension (có manifest.json).
+4. Nếu đã dùng VSD, thay thư mục extension cũ bằng thư mục mới rồi Reload.
+5. Ghim biểu tượng VSD. Mở trang media bạn có quyền tải, bắt đầu phát và bấm biểu tượng.
 
-2. Nhấp đúp Windows\Companion.exe. Phần mềm tự kết nối với Chrome.
-   Không di chuyển thư mục sau đó. Nếu đã di chuyển, mở lại Companion.exe.
-   (Gói Chrome không có thư mục Windows. Khi đó bỏ qua bước này.)
+Không có Python, FFmpeg, yt-dlp, Native Messaging hoặc chương trình Windows.
+Không cần máy chủ trung gian.
 
-3. Mở Chrome, vào chrome://extensions
-   - Bật "Chế độ dành cho nhà phát triển" ở góc phải trên.
-   - Bấm "Tải tiện ích đã giải nén" và chọn thư mục extension.
-   Trang hướng dẫn sẽ tự mở và kiểm tra kết nối.
+Tính năng
+- Trang thông tin: tên trang, tab, thời lượng, độ phân giải đang phát, trạng thái và tín hiệu DRM từ trình phát. Không xem thấy MediaKeys không chứng minh video không được bảo vệ.
+- Tệp trực tiếp: ưu tiên độ phân giải cao nhất quan sát được, mặc định để tự động; có thể đặt mức tối đa ở Cài đặt. Không dùng kích thước tệp để suy đoán độ phân giải.
+- HLS/DASH: tự đọc tối đa 3 playlist tương thích khi mở popup; hiển thị độ phân giải, codec, bitrate, loại audio và chất lượng cao nhất công bố. Có thể đọc lại từng nguồn. Với HLS, sao chép link playlist đại diện đã xác minh theo origin của manifest khi có; không phải tệp MP4.
+- Tải Video/Audio trực tiếp riêng bằng trình quản lý tải Chrome. Các định dạng MP4, WebM, M4A, MP3, AAC, MOV, M4V và định dạng phụ đề được hỗ trợ như trước.
+- Kiểm tra số byte và báo ERR_FILE_INCOMPLETE. Đủ byte không có nghĩa nội dung chắc chắn hợp lệ. FFprobe và ghép FFmpeg không còn trong bản chỉ-extension.
+- Ghi WebM và lưu phụ đề đối với nguồn hỗ trợ như bản trước.
+- Giữ phạm vi dịch vụ: khi trang không hỗ trợ (bao gồm YouTube), chỉ đọc thông tin trình phát nhìn thấy được khi có thể, không đọc URL luồng, manifest hoặc danh sách format tải của dịch vụ đó. Không ghi hình nguồn loại trừ.
+- Không tích hợp hoặc sao chép mã extractor từ yt-dlp. Tham khảo thiết kế phân loại/chọn format tại https://github.com/yt-dlp/yt-dlp.
 
-SỬ DỤNG
-   Mở trang có video, bấm phát, bấm icon tải ở góc phải trên của video,
-   hoặc bấm biểu tượng tiện ích rồi bấm "Tải MP4".
-   Lưu mọi link tìm được: Cài đặt, bấm "Lưu danh sách link (TXT)".
+Bản này không tự ghép video và âm thanh, không tự chuyển HLS/DASH sang MP4.
+Xem TEST-REPORT.txt để biết phạm vi kiểm thử.
 
-NÂNG CẤP TỪ BẢN CÓ ID CỐ ĐỊNH (không cần xóa tiện ích)
-   1. Đóng cửa sổ Companion.
-   2. Giải nén gói mới, thay toàn bộ hai thư mục extension và Windows tại chỗ cũ (sao lưu trước).
-   3. Ở chrome://extensions, bấm nút mũi tên tròn (Tải lại) tại tiện ích.
-   4. Tải lại các tab đang mở.
-   Cài đặt và kết nối được giữ nguyên. Nếu giải nén vào thư mục MỚI, mở
-   Companion.exe trong thư mục đó một lần.
-   Quay lại bản cũ: làm như trên với gói cũ.
 
-NÂNG CẤP TỪ 1.8.0 TRỞ VỀ TRƯỚC
-   Bấm Xóa tại tiện ích cũ, rồi làm lại 3 bước cài đặt. Chỉ cần một lần.
-
-GỠ
-   Mở Companion.exe, bấm "Gỡ kết nối với Chrome", gỡ tiện ích trong Chrome
-   rồi xóa thư mục.
+MỚI: YOUTUBE PLAYBACK INSPECTOR
+Khi mở popup trên trang YouTube, extension tự nhận diện trang, hiển thị trạng thái phát, thời lượng,
+độ phân giải đang phát, vị trí phát, loại trang và Video ID công khai (nếu hợp lệ).
+Khi popup mở và tính năng phát hiện bật, dữ liệu được làm mới mỗi 2 giây.
+Hỗ trợ nhận diện trang watch, Shorts, live, embed và youtu.be.
+Chỉ đọc thuộc tính của phần tử video; không trích URL media hay đọc manifest YouTube.
+Tải qua chức năng chính thức: mở YouTube Studio đối với video đã tải lên kênh của mình;
+sử dụng chức năng tải offline mà YouTube cung cấp nếu có.
+- Hướng dẫn tải video do mình tải lên: https://support.google.com/youtube/answer/56100
+- Hướng dẫn offline: https://support.google.com/youtube/answer/11977233
+Giữ nguyên cơ chế tải trực tiếp các tệp media được phép từ nguồn tương thích.
+Không xuất MP4/M4A trực tiếp từ luồng YouTube.

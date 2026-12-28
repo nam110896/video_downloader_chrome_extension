@@ -73,12 +73,8 @@ const generic = {
     if (item.unverified) return is("UNKNOWN");
     if (refused(job?.error)) return is("ACCESS_DENIED");
     if (!stream(item)) return is("AVAILABLE", true);
-    // The playlist is read only after a click.
-    if (!item.analysis) return is("UNKNOWN", true);
-    return is(
-      item.analysis.audios?.length ? "REQUIRES_MUXING" : "AVAILABLE",
-      true,
-    );
+    // Playlist rows are informational in the browser-only build.
+    return is("PLAYLIST_INFO_ONLY", true);
   },
 };
 const linesOf = (v) =>

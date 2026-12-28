@@ -1,4 +1,5 @@
 const messages = {
+  ERR_PLAYLIST_INFO_ONLY: "Bản Chrome hiển thị chất lượng playlist; không ghép hoặc chuyển mã thành MP4.",
   ERR_DISABLED: "Hãy bật phát hiện trong Cài đặt.",
   ERR_FRAME_PERMISSION:
     "Không đọc được khung phát. Kiểm tra quyền truy cập trang và iframe.",
@@ -53,6 +54,8 @@ const messages = {
     "Không tải được dữ liệu hình. Phát lại video rồi bấm Thử lại.",
   ERR_AUDIO_DOWNLOAD:
     "Không tải được dữ liệu tiếng. Phát lại video rồi bấm Thử lại.",
+  ERR_FILE_INCOMPLETE:
+    "Tệp tải chưa đủ dữ liệu. Tệp gốc được giữ lại; chưa thể xác nhận hoặc ghép.",
   ERR_CHROME_DOWNLOAD_INTERRUPTED:
     "Chrome ngắt lượt tải. Kiểm tra mạng và mục Đã tải rồi thử lại.",
   ERR_REDIRECT_BLOCKED:
@@ -94,9 +97,9 @@ const messages = {
   ERR_STORAGE_FAILED:
     "Không truy cập được bộ nhớ. Xóa danh sách cũ rồi thử lại.",
   ERR_COMPANION_UPDATE:
-    "Companion đang dùng là bản cũ. Hãy thay thư mục Windows bằng bản trong gói Full 1.15.4.",
+    "Tác vụ cũ cần phần mềm bên ngoài; bản Chrome này không dùng phần mềm đó.",
   ERR_COMPANION_DISCONNECTED:
-    "Chưa kết nối Companion. Mở Windows\\Companion.exe, phần mềm sẽ tự kết nối.",
+    "Tác vụ cũ không còn chạy trong bản Chrome độc lập.",
   ERR_INVALID_MEDIA_URL: "Nguồn không còn hợp lệ. Quét lại tab đang phát.",
   ERR_BUSY: "Tác vụ đang chạy. Đợi hoàn tất hoặc hủy trước khi tải lại.",
   ERR_COPY: "Không sao chép được. Kiểm tra quyền clipboard.",
@@ -173,7 +176,7 @@ const labels = {
   completed: "Đã tải xong",
   failed: "Thất bại",
   cancelled: "Đã hủy",
-  external: "Xem trong Companion",
+  external: "Tác vụ cũ bên ngoài",
 };
 const edges = {
   queued: ["analyzing", "downloading", "external", "cancelled", "failed"],
@@ -187,7 +190,7 @@ const edges = {
     "external",
   ],
   downloading: ["verifying", "merging", "completed", "failed", "cancelled"],
-  verifying: ["merging", "failed", "cancelled"],
+  verifying: ["merging", "completed", "failed", "cancelled"],
   merging: ["verifying_output", "completed", "failed", "cancelled"],
   verifying_output: ["completed", "failed", "cancelled"],
   failed: ["queued"],
@@ -210,6 +213,7 @@ function transition(job, state, props = {}) {
   return { ...job, ...props, state, updated: Date.now() };
 }
 const isSub = (x) => ["vtt", "srt", "ttml"].includes(x.type);
+const isAudio = (x) => ["m4a", "mp3", "aac"].includes(x.type) || (!isSub(x) && /^audio\/(?:mp4|m4a|x-m4a|mpeg|mp3|x-mp3|aac|x-aac)$/.test(x.mime || ""));
 const stream = (x) => ["hls", "dash"].includes(x.type);
 const identity = (x) => JSON.stringify([x.frame ?? 0, x.type, x.url]);
 // Saves a text file from an extension page.

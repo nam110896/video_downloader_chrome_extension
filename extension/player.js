@@ -110,7 +110,7 @@ async function scanPlayers(tabId) {
         (x) =>
           x.frame === video.frame &&
           x.url.split("#")[0] === u.href &&
-          !isSub(x),
+          !isSub(x) && !isAudio(x),
       );
       if (!match) {
         summary.unmatched++;

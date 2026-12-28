@@ -1,64 +1,14 @@
 <!doctype html>
 <html lang="vi">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width" />
-    <title>Bắt đầu với Video Stream Downloader</title>
-    <link rel="stylesheet" href="setup.css" />
-  </head>
-  <body>
-    <main>
-      <h1>Sẵn sàng tải video trong 3 bước</h1>
-      <ol>
-        <li id="pin">
-          <h2>Ghim tiện ích lên thanh công cụ</h2>
-          <p>
-            Bấm biểu tượng mảnh ghép ở góc phải trên của Chrome, rồi bấm ghim
-            cạnh Video Stream Downloader.
-          </p>
-          <p class="done" hidden>✓ Đã ghim</p>
-        </li>
-        <li id="companion">
-          <h2>Kết nối Companion trên Windows</h2>
-          <p>
-            Cần cho phim dạng HLS hoặc DASH, tức là phần lớn trang xem phim.
-            Video MP4 thường thì không cần.
-          </p>
-          <p>
-            Trong thư mục bạn đã giải nén, mở <b>Windows</b>, nhấp đúp
-            <b>Companion.exe</b>. Companion tự kết nối với Chrome, và trang này
-            tự chuyển sang <b>Đã kết nối</b>.
-          </p>
-          <p>
-            Companion chưa có chữ ký số nên Windows có thể hỏi lại. Chỉ chạy tệp
-            lấy từ nguồn bạn tin tưởng và không tắt phần mềm bảo vệ.
-          </p>
-          <button id="check">Kiểm tra kết nối</button>
-          <p id="result" role="status"></p>
-        </li>
-        <li>
-          <h2>Tải thử</h2>
-          <p>
-            Mở trang có video bạn được phép lưu, bấm phát, bấm biểu tượng tiện
-            ích rồi bấm <b>Tải MP4</b>. Tệp nằm trong thư mục Downloads.
-          </p>
-        </li>
-      </ol>
-      <section>
-        <h2>Danh sách link</h2>
-        <p>
-          Lưu mọi link video tìm thấy trong các tab đang mở vào một tệp TXT. Tệp
-          chỉ nằm trên máy bạn. Link có thể kèm chữ ký truy cập, đừng chia sẻ.
-        </p>
-        <button id="saveLinks">Lưu danh sách link (TXT)</button>
-        <p id="linksResult" role="status"></p>
-      </section>
-      <p>
-        Mở lại trang này bất cứ lúc nào: bấm biểu tượng tiện ích, chọn Trợ giúp,
-        rồi chọn Hướng dẫn cài đặt.
-      </p>
-    </main>
-    <script src="shared.js"></script>
-    <script src="setup.js"></script>
-  </body>
-</html>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Video Stream Downloader · Chrome độc lập</title><link rel="stylesheet" href="setup.css"></head>
+<body><main>
+<h1>Video Stream Downloader</h1>
+<p>Bản Chrome độc lập — không cần cài phần mềm Windows hoặc Python.</p>
+<ol>
+<li id="pin"><h2>Ghim tiện ích</h2><p>Mở danh sách tiện ích của Chrome rồi ghim Video Stream Downloader.</p><p class="done" hidden>✓ Đã ghim</p></li>
+<li><h2>Phát video bạn có quyền lưu</h2><p>Tiện ích tìm các tệp trực tiếp tương thích và thông tin chất lượng. Bấm biểu tượng để kiểm tra.</p></li>
+<li><h2>Chọn nguồn tải</h2><p>Tệp MP4, WebM, M4A, MP3 và AAC tải trực tiếp bằng Chrome. HLS/DASH hiển thị thông tin playlist; không tự ghép hoặc chuyển mã sang MP4. Video và audio rời tải riêng.</p></li>
+</ol>
+<section><h2>Danh sách liên kết</h2><p>Xuất các liên kết tương thích từ các tab đang mở. Không chia sẻ link có chữ ký truy cập.</p><button id="saveLinks">Lưu danh sách link (TXT)</button><p id="linksResult" role="status"></p></section>
+<p>Phạm vi dịch vụ được hỗ trợ như bản trước. Trang không hỗ trợ chỉ hiện thông tin phát nếu trình duyệt cho phép.</p>
+</main><script src="shared.js"></script><script src="setup.js"></script></body></html>

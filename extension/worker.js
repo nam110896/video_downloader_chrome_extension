@@ -10,6 +10,14 @@ const S = chrome.storage.session,
   L = chrome.storage.local;
 const mimeMap = {
   "video/mp4": "mp4",
+  "audio/mp4": "m4a",
+  "audio/m4a": "m4a",
+  "audio/x-m4a": "m4a",
+  "audio/mpeg": "mp3",
+  "audio/mp3": "mp3",
+  "audio/x-mp3": "mp3",
+  "audio/aac": "aac",
+  "audio/x-aac": "aac",
   "video/webm": "webm",
   "video/quicktime": "mov",
   "application/vnd.apple.mpegurl": "hls",
@@ -162,7 +170,7 @@ function flush(id) {
       await badge(Number(oldest.slice(3)), 0);
       await S.set({ [key]: value });
     }
-    await badge(id, items.filter((x) => !isSub(x) && !x.group).length);
+    await badge(id, items.filter((x) => !isSub(x) && !isAudio(x) && !x.group).length);
     if (batch.items.size) {
       Suggest.tell(id);
     }
@@ -211,13 +219,10 @@ function detect(d) {
   const mime = header("content-type").split(";")[0].trim().toLowerCase();
   const p = u.pathname.toLowerCase();
   if (mime === "text/html") return "html";
-  // The sound of a post is listed, because its picture needs it.
-  const audio =
-    !mediaTag(d.url)?.video &&
-    (/\.(m4a|cmfa|aac)$/.test(p) || /^audio\/(?!.*mpegurl)/.test(mime));
+  // Standalone audio is a separate source; fragmented media is not.
+  const audio = /^audio\/(?!.*mpegurl)/.test(mime) || /\.(m4a|cmfa|aac|mp3)$/.test(p);
   if (
-    audio ||
-    /\.(ts|m4s|cmfv)$|\/(init|seg(ment)?|chunk|frag)[-_.\d].*\.mp4$/.test(p) ||
+    /\.(ts|m4s|cmfv|cmfa)$|\/(init|seg(ment)?|chunk|frag)[-_.\d].*\.(mp4|m4a|aac|mp3)$/.test(p) ||
     ["video/mp2t", "video/iso.segment", "application/mp4-segment"].includes(
       mime,
     )
@@ -230,7 +235,7 @@ function detect(d) {
     return audio ? "audio" : "segment";
   }
   const ext = p.match(
-    /\.(mp4|mov|m4v|webm|m3u8|mpd|vtt|webvtt|srt|ttml|dfxp)$/,
+    /\.(mp4|mov|m4v|webm|m4a|mp3|aac|m3u8|mpd|vtt|webvtt|srt|ttml|dfxp)$/,
   )?.[1];
   const type =
     { m3u8: "hls", mpd: "dash", webvtt: "vtt", dfxp: "ttml" }[ext] ||
@@ -244,13 +249,11 @@ function detect(d) {
     ext;
   if (!type) return d.type === "media" ? "unknown" : "other";
   const url = fileAddress(d.url);
-  // The length of one piece is not the size of the file.
-  const size =
-    (url === d.url &&
-      Number(
-        header("content-range").split("/")[1] || header("content-length"),
-      )) ||
-    0;
+  // A partial Content-Length is not a total. Encoded HTTP bytes may
+  // differ from saved bytes, so do not promise a file size in that case.
+  const range = /^bytes \d+-\d+\/(\d+)$/i.exec(header("content-range"));
+  const length = Number(range?.[1] || (d.statusCode === 200 ? header("content-length") : 0));
+  const size = url === d.url && /^(?:identity)?$/i.test(header("content-encoding")) && Number.isSafeInteger(length) && length > 0 ? length : 0;
   const item = {
     url,
     unverified: !d.ip,
@@ -326,7 +329,6 @@ importScripts(
   "suggest.js",
   "player.js",
   "downloads.js",
-  "transfers.js",
   "links.js",
 );
 if (chrome.offscreen) importScripts("capture-worker.js");

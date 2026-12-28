@@ -76,7 +76,7 @@ const whole = (n, max) => Number.isSafeInteger(n) && n >= 0 && n <= max;
 const word = (list) => (v) => typeof v === "string" && list.includes(v);
 const codec = (v) => typeof v === "string" && /^[a-z0-9_]{1,20}$/.test(v);
 const FIELDS = {
-  kind: word(["master", "media", "dash", "hls", "mp4", "webm", "mov", "m4v"]),
+  kind: word(["master", "media", "dash", "hls", "mp4", "webm", "mov", "m4v", "m4a", "mp3", "aac"]),
   mode: word(["separate", "unknown"]),
   backend: word(["companion", "chrome"]),
   container: word(["mp4", "mkv", "m4a"]),
@@ -145,15 +145,24 @@ function closeSteps(job) {
       job = addStep(job, s.step, job.state, { code: job.error });
   return job;
 }
-function chromeFailure(d) {
+function incompleteDownload(d, expected = 0) {
+  if (!d) return false;
+  if (["FILE_TOO_SHORT", "SERVER_CONTENT_LENGTH_MISMATCH"].includes(d.error)) return true;
+  if (d.state !== "complete" || d.exists === false) return false;
+  return (expected > 0 && Number.isSafeInteger(d.fileSize) && d.fileSize !== expected) ||
+    (d.totalBytes > 0 && Number.isSafeInteger(d.bytesReceived) && d.bytesReceived < d.totalBytes);
+}
+function chromeFailure(d, expected = 0) {
   if (!d) return { code: "ERR_OUTPUT_NOT_FOUND", stage: "download" };
   const f = safeFields({
     stage: "download",
     chrome: d.error,
-    bytes: d.bytesReceived,
-    total: d.totalBytes,
+    bytes: d.state === "complete" && Number.isSafeInteger(d.fileSize) ? d.fileSize : d.bytesReceived,
+    total: expected || d.totalBytes,
   });
-  if (d.state === "complete")
+  if (incompleteDownload(d, expected))
+    f.code = "ERR_FILE_INCOMPLETE";
+  else if (d.state === "complete")
     f.code = d.exists === false ? "ERR_OUTPUT_NOT_FOUND" : "ERR_OUTPUT_INVALID";
   else {
     // Chrome gives these two answers a name instead of a number.
@@ -175,9 +184,10 @@ const CATEGORIES = {
   http: /^ERR_(HTTP_404|UNKNOWN_HTTP_FAILURE|REDIRECT_BLOCKED)$/,
   network:
     /^ERR_(NETWORK|NETWORK_TIMEOUT|MANIFEST_FETCH|CHROME_DOWNLOAD_INTERRUPTED)$/,
-  playlist: /^ERR_(MANIFEST_|QUALITY_|AUDIO_NOT|AUDIO_INCOMP|RENDITION_)/,
+  playlist: /^ERR_(PLAYLIST_INFO_ONLY|MANIFEST_|QUALITY_|AUDIO_NOT|AUDIO_INCOMP|RENDITION_)/,
   protected: /^ERR_(DRM_|PROTECTION_|PROVIDER_OFFICIAL_OFFLINE_ONLY)/,
   media: /^ERR_(VIDEO_|AUDIO_DOWNLOAD|PROVIDER_UNAVAILABLE|UNSUPPORTED_)/,
+  incomplete: /^ERR_FILE_INCOMPLETE$/,
   output: /^ERR_(MUX_|FFMPEG_|CONTAINER_|OUTPUT_)/,
   disk: /^ERR_(DISK_|FILE_|STORAGE_FAILED)/,
   companion: /^ERR_COMPANION_/,
@@ -191,7 +201,7 @@ function errorCategory(code) {
 function retryAdvice(code, reason) {
   const kind = errorCategory(code);
   if (!kind) return null;
-  if (["busy", "network", "companion"].includes(kind) || reason === "network")
+  if (["busy", "network", "companion", "incomplete"].includes(kind) || reason === "network")
     return "yes";
   return kind === "expired" || code === "ERR_HTTP_404" ? "new_source" : "no";
 }
@@ -213,6 +223,7 @@ function failureFacts(f, { type, backend, task } = {}) {
     ["hls", "dash"].includes(type) && type.toUpperCase(),
     f.stage && BACKENDS[f.backend || backend],
     f.chrome && "Chrome: " + f.chrome,
+    Number.isSafeInteger(f.bytes) && f.total > 0 && "Nhận " + f.bytes.toLocaleString("vi-VN") + "/" + f.total.toLocaleString("vi-VN") + " byte",
     f.exit && "FFmpeg mã " + f.exit,
     f.codec,
     REASONS[f.reason],
@@ -251,6 +262,9 @@ function taskReport(job, type) {
     state: Object.hasOwn(labels, job.state) ? job.state : null,
     selected: job.quality === "auto" ? "auto" : job.quality ? "manual" : null,
     error: Object.hasOwn(messages, job.error || "") ? job.error : null,
+    integrity: ["verified", "bytes_verified", "unverified", "failed"].includes(job.integrity) ? job.integrity : null,
+    bytesReceived: whole(job.receivedBytes, 1e14) ? job.receivedBytes : null,
+    totalBytes: whole(job.totalBytes, 1e14) ? job.totalBytes : null,
     failure: job.failure ? safeFields(job.failure) : null,
     output:
       q?.phase === "verified"

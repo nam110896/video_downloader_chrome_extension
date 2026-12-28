@@ -101,7 +101,7 @@ const mixed = list(
 assert.equal(mixed.count, 2);
 assert.match(mixed.text, /Tên: Lan - Nấu phở/);
 assert.match(mixed.text, /Hết hạn: /);
-assert.match(mixed.text, /Companion \(playlist HLS\)/);
+assert.match(mixed.text, /Playlist HLS \(thông tin\)/);
 assert(!mixed.text.includes("no.m"));
 assert.match(list([]).text, /Chưa có link/);
 

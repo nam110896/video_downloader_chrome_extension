@@ -1,8 +1,4 @@
-const host = "com.vsd.downloader";
-const ports = new Map(),
-  running = new Set(),
-  // Compatible files that are being read in parts.
-  transfers = new Map();
+const running = new Set();
 async function jobFor(key) {
   return (await S.get(key))[key];
 }
@@ -12,42 +8,6 @@ function step(key, name, status, meta) {
     const job = await jobFor(key);
     if (job) await S.set({ [key]: addStep(job, name, status, meta) });
   });
-}
-// Values come from native messaging. Older Companions send no details.
-function companionFailure(v) {
-  const f = safeFields(v);
-  // Companions before 1.13 call every 401 and 403 a confirmed restriction.
-  if (f.code === "ERR_ACCESS_DENIED" && f.status && !f.reason)
-    f.code = httpCode(f.status);
-  return { ...f, code: f.code || "ERR_DOWNLOAD_FAILED" };
-}
-function trackStates(v, old, state, failed) {
-  if (Array.isArray(v?.tracks)) {
-    const names = v.tracks.length > 1 ? ["video", "audio"] : ["media"];
-    old = {};
-    for (const [i, name] of names.entries()) {
-      const [done, total] = v.tracks[i] || [];
-      if (whole(done, 30001) && whole(total, 30001))
-        old[name] = {
-          done,
-          total,
-          state: done >= total ? "downloaded" : "downloading",
-        };
-    }
-  }
-  if (!old || active(state)) {
-    // Progress is throttled, so the last count can be missing here.
-    if (old && state !== "downloading")
-      for (const t of Object.values(old))
-        Object.assign(t, { done: t.total, state: "downloaded" });
-    return old || null;
-  }
-  if (state === "completed") return old;
-  if (old.media) failed = "media";
-  for (const [name, t] of Object.entries(old))
-    if (state === "failed" && name === failed) t.state = "failed";
-    else if (t.state === "downloading") t.state = "stopped";
-  return old;
 }
 function update(key, state, props = {}) {
   return serialize(async () => {
@@ -78,33 +38,52 @@ function showOnPage({ tab, state }) {
   else shownAt.delete(tab);
   Suggest.tell(tab);
 }
+const pendingChecks = new Map();
 async function syncDownload(key, job) {
   if (!job?.downloadId || !active(job.state)) return;
+  if (pendingChecks.has(key)) return pendingChecks.get(key);
+  const promise = syncDirect(key, job);
+  pendingChecks.set(key, promise);
+  try { await promise; }
+  finally { pendingChecks.delete(key); }
+}
+async function syncDirect(key, job) {
   const [d] = await chrome.downloads.search({ id: job.downloadId });
-  if (d?.state === "in_progress") return;
-  const ok =
+  if (d?.state === "in_progress") {
+    if (Number.isSafeInteger(d.bytesReceived) && d.bytesReceived >= 0) {
+      const total = d.totalBytes > 0 ? d.totalBytes : job.expectedBytes || 0;
+      await update(key, "downloading", {
+        receivedBytes: d.bytesReceived,
+        totalBytes: total,
+        progress: total > 0 ? Math.min(99, Math.floor(100 * d.bytesReceived / total)) : undefined,
+      });
+    }
+    return;
+  }
+  const bytesOK =
     d?.state === "complete" &&
     d.exists === true &&
     d.fileSize > 0 &&
+    !incompleteDownload(d, job.expectedBytes) &&
     !/^text\/html/i.test(d.mime || "");
-  const state = ok
-    ? "completed"
-    : d?.error === "USER_CANCELED"
-      ? "cancelled"
-      : "failed";
+  const expected = job.expectedBytes > 0 ? job.expectedBytes : d?.totalBytes;
+  const exact = Number.isSafeInteger(expected) && expected > 0 &&
+    expected === d?.fileSize && (!Number.isSafeInteger(d?.bytesReceived) || d.bytesReceived === expected);
+  const details = bytesOK ? { integrity: exact ? "bytes_verified" : "unverified" } : {};
+  const ok = bytesOK;
+  const state = ok ? "completed" : d?.error === "USER_CANCELED" ? "cancelled" : "failed";
   await serialize(async () => {
     const current = await jobFor(key);
-    if (current?.downloadId !== job.downloadId || !active(current.state))
-      return;
-    const failure = state === "failed" ? chromeFailure(d) : null;
+    if (current?.downloadId !== job.downloadId || !active(current.state)) return;
+    const failure = state === "failed" ? chromeFailure(d, job.expectedBytes) : null;
     let next = transition(current, state, {
-      size: d?.fileSize || 0,
-      error: failure?.code || null,
-      failure,
+      ...details, size: d?.fileSize || 0, totalBytes: d?.totalBytes > 0 ? d.totalBytes : job.expectedBytes || 0, progress: ok ? 100 : current.progress,
+      receivedBytes: Number.isSafeInteger(d?.bytesReceived) ? d.bytesReceived : d?.fileSize || 0,
+      error: failure?.code || null, failure,
     });
     const status = ok ? "ok" : state;
     const meta = failure || { bytes: d?.fileSize };
-    if (d?.state === "complete") {
+    if (bytesOK) {
       next = addStep(next, "download", "ok", {});
       next = addStep(next, "downloaded", "ok", { bytes: d.fileSize });
       next = addStep(next, "output", status, meta);
@@ -121,12 +100,10 @@ async function refreshJobs(id) {
       if (id === undefined || id === j.downloadId) await syncDownload(key, j);
     } else if (
       id === undefined &&
-      !running.has(key) &&
-      !ports.has(key) &&
-      !transfers.has(key)
+      !running.has(key)
     )
       await update(key, "failed", {
-        error: j.native ? "ERR_COMPANION_DISCONNECTED" : "ERR_DOWNLOAD_FAILED",
+        error: "ERR_DOWNLOAD_FAILED",
       });
   }
 }
@@ -134,215 +111,7 @@ chrome.downloads.onChanged.addListener((d) => {
   if (d.state || d.error || d.exists)
     refreshJobs(d.id).catch(() => warn("ERR_DOWNLOAD_FAILED"));
 });
-// Numbers from native messaging are shown in the popup, so bound them here.
-function turboStats(v) {
-  if (!v || typeof v !== "object") return null;
-  const n = (x, max) => (Number.isSafeInteger(x) && x >= 0 && x <= max ? x : 0);
-  return {
-    speed: n(v.speed, 1e11),
-    eta: Number.isSafeInteger(v.eta) ? n(v.eta, 864000) : null,
-    done: n(v.done, 60002),
-    total: n(v.total, 60002),
-    threads: n(v.threads, 16),
-    resumed: n(v.resumed, 60002),
-    paused: v.paused === true,
-  };
-}
-// An older Companion closes on fields it does not know. Tell that apart from a missing one.
 const controls = ["pause", "resume", "cancel"];
-let companionVersion = "",
-  companionJoins = false;
-async function companionProblem() {
-  try {
-    const r = await chrome.runtime.sendNativeMessage(host, { action: "ping" });
-    companionVersion = /^\d+(\.\d+){1,3}$/.test(r?.version) ? r.version : "";
-    companionJoins = r?.join === true;
-    if (r?.ok) return r.control ? "" : "ERR_COMPANION_UPDATE";
-  } catch {
-    warn("ERR_COMPANION_DISCONNECTED");
-  }
-  return "ERR_COMPANION_DISCONNECTED";
-}
-// Companion shows the file dialog. No path or address is sent.
-async function openMerge() {
-  const code = await companionProblem();
-  if (code) throw Error(code);
-  const port = chrome.runtime.connectNative(host);
-  await new Promise((resolve, reject) => {
-    port.onMessage.addListener((r) =>
-      r?.ok ? resolve() : reject(Error("ERR_COMPANION_DISCONNECTED")),
-    );
-    port.onDisconnect.addListener(() => {
-      void chrome.runtime.lastError;
-      reject(Error("ERR_COMPANION_DISCONNECTED"));
-    });
-    port.postMessage({ action: "merge" });
-  });
-}
-function sendNative(key, x, quality, tab, title, options) {
-  if (ports.size) throw Error("ERR_BUSY");
-  const port = chrome.runtime.connectNative(host);
-  ports.set(key, port);
-  return new Promise((resolve, reject) => {
-    let ready = false,
-      finished = false;
-    port.onMessage.addListener((r) => {
-      if (!ready) {
-        if (!r?.ok) {
-          port.disconnect();
-          ports.delete(key);
-          reject(Error("ERR_COMPANION_DISCONNECTED"));
-          return;
-        }
-        // Companions before 1.11 cannot leave the audio track out.
-        if (
-          !r.oneClick ||
-          !r.control ||
-          (options.audio === "none" && !r.videoOnly)
-        ) {
-          finished = true;
-          port.disconnect();
-          ports.delete(key);
-          reject(Error("ERR_COMPANION_UPDATE"));
-          return;
-        }
-        ready = true;
-        Live.app(tab, x, "companion", "connection", 0, "ok");
-        if (!r.progress) {
-          finished = true;
-          update(key, "external").then(resolve, reject);
-        } else resolve();
-        return;
-      }
-      if (r?.step) {
-        const { step: name, status } = r.step;
-        // The engine has one download step. Reports show its start and its end.
-        step(key, name, status, r.step)
-          .then(
-            () =>
-              name === "download" &&
-              status === "ok" &&
-              step(key, "downloaded", "ok", r.step),
-          )
-          .catch(() => warn("ERR_STORAGE_FAILED"));
-        return;
-      }
-      if (r?.mediaQuality) {
-        const q = r.mediaQuality;
-        if (["advertised", "verified"].includes(q.phase)) {
-          const safe = (n) =>
-            Number.isSafeInteger(n) && n > 0 && n <= 65536 ? n : 0;
-          serialize(async () => {
-            const j = await jobFor(key);
-            if (j)
-              await S.set({
-                [key]: {
-                  ...j,
-                  mediaQuality: {
-                    phase: q.phase,
-                    width: safe(q.width),
-                    height: safe(q.height),
-                    audio: typeof q.audio === "boolean" ? q.audio : null,
-                    converted: q.converted === true,
-                    declared: safe(q.declared),
-                    drift:
-                      Number.isFinite(q.drift) && q.drift > 0
-                        ? Math.min(q.drift, 86400)
-                        : 0,
-                    audioMode: [
-                      "separate",
-                      "unknown",
-                      "single",
-                      "only",
-                    ].includes(q.audioMode)
-                      ? q.audioMode
-                      : "unknown",
-                  },
-                },
-              });
-          }).catch(() => warn("ERR_STORAGE_FAILED"));
-        }
-        return;
-      }
-      if (r?.diagnostic) {
-        const d = r.diagnostic;
-        Live.app(tab, x, "companion", d.stage, d.status, d.code, d);
-        return;
-      }
-      if (r?.state === "queued") {
-        // The files of a merge are gone or kept by the extension.
-        if (!finished || options.join) return;
-        finished = false;
-        update(key, "queued", { native: true, quality }).catch(() =>
-          warn("ERR_STORAGE_FAILED"),
-        );
-        return;
-      }
-      if (!r || !Object.hasOwn(labels, r.state) || r.state === "external")
-        return;
-      // The download itself is already over when two files are merged.
-      if (options.join && ["analyzing", "downloading"].includes(r.state))
-        return;
-      finished = !active(r.state);
-      if (options.join && ["completed", "cancelled"].includes(r.state))
-        options.joined().catch(() => warn("ERR_FILE_WRITE"));
-      if (finished)
-        Live.app(
-          tab,
-          x,
-          "companion",
-          "download",
-          0,
-          r.state === "completed"
-            ? "ok"
-            : r.state === "cancelled"
-              ? "cancelled"
-              : "unknown",
-        );
-      const failure = r.state === "failed" ? companionFailure(r.error) : null;
-      update(key, r.state, (job) => ({
-        progress: Math.min(100, Math.max(0, Number(r.progress) || 0)),
-        stats: r.state === "downloading" ? turboStats(r.stats) : null,
-        tracks: trackStates(r.stats, job.tracks, r.state, failure?.track),
-        error: failure?.code || null,
-        failure,
-        // A failed merge leaves both files for another try.
-        ...(options.join && { apart: r.state === "failed" }),
-      })).catch(() => warn("ERR_STORAGE_FAILED"));
-    });
-    port.onDisconnect.addListener(() => {
-      void chrome.runtime.lastError;
-      if (!finished)
-        Live.app(
-          tab,
-          x,
-          "companion",
-          "connection",
-          0,
-          "ERR_COMPANION_DISCONNECTED",
-        );
-      ports.delete(key);
-      if (!ready)
-        companionProblem().then((code) =>
-          reject(Error(code || "ERR_COMPANION_DISCONNECTED")),
-        );
-      else if (!finished)
-        update(key, "failed", { error: "ERR_COMPANION_DISCONNECTED" }).catch(
-          () => warn("ERR_STORAGE_FAILED"),
-        );
-    });
-    if (options.join)
-      return port.postMessage({ action: "join", ...options.join, title });
-    port.postMessage({
-      action: "download",
-      url: x.url,
-      type: x.type,
-      quality,
-      title,
-      ...options,
-    });
-  });
-}
 function movieTitle(input) {
   let name =
     Array.from(
@@ -352,7 +121,7 @@ function movieTitle(input) {
         .replace(/\s+/g, " ")
         .trim()
         .replace(/[. ]+$/g, "")
-        .replace(/\.(mp4|webm|mov|m4v)$/i, ""),
+        .replace(/\.(mp4|webm|mov|m4v|m4a|mp3|aac)$/i, ""),
     )
       .slice(0, 100)
       .join("")
@@ -482,59 +251,26 @@ async function resumeDownload(key, x, last) {
 }
 async function start(x, m) {
   const key = "job:" + x.id;
-  // A Companion that has just finished needs a moment to close.
-  for (
-    let i = 0;
-    i < 30 && ports.has(key) && !active((await jobFor(key))?.state);
-    i++
-  )
-    await new Promise((r) => setTimeout(r, 100));
-  if (active((await jobFor(key))?.state) || running.has(key) || ports.has(key))
+  if (stream(x)) throw Error("ERR_PLAYLIST_INFO_ONLY");
+  if (active((await jobFor(key))?.state) || running.has(key))
     throw Error("ERR_BUSY");
   running.add(key);
   try {
     const last = await jobFor(key);
     await update(key, "queued", {
-      native: stream(x),
+      native: false,
       tab: m.tab,
       format: m.srt ? "srt" : x.type,
+      expectedBytes: !stream(x) && !isSub(x) && Number.isSafeInteger(x.size) ? x.size : 0,
       quality: m.quality,
     });
     await step(key, "detected", "ok", { kind: x.type });
     await step(key, "backend", "ok", {
-      backend: stream(x) ? "companion" : "chrome",
+      backend: "chrome",
     });
     await update(key, "analyzing");
-    if (stream(x)) {
-      if (x.analysis?.blocked) throw Error("ERR_UNSUPPORTED_FORMAT");
-      if (
-        m.quality !== "auto" &&
-        !x.analysis?.variants.some((v) => v.id === m.quality && !v.disabled)
-      )
-        throw Error("ERR_QUALITY_NOT_FOUND");
-      const audio = m.audio || "auto";
-      if (audio !== "auto" && !x.analysis?.audios?.some((v) => v.id === audio))
-        throw Error("ERR_AUDIO_NOT_FOUND");
-      const { threads, nameQuality, mkv, autoMerge } = await L.get({
-        autoMerge: true,
-        threads: 8,
-        nameQuality: false,
-        mkv: false,
-      });
-      return await sendNative(key, x, m.quality, m.tab, movieTitle(m.title), {
-        threads: [4, 8, 16].includes(threads) ? String(threads) : "8",
-        naming: nameQuality ? "quality" : "title",
-        audio: autoMerge ? audio : "none",
-        container: mkv ? "mkv" : "mp4",
-      });
-    }
     if (!isSub(x) && (await resumeDownload(key, x, last))) return;
     if (!isSub(x)) await checkVideo(x.url);
-    const sound = soundFor(x, (await jobFor("tab" + m.tab))?.items || []);
-    if (sound && (await L.get({ autoMerge: true })).autoMerge) {
-      await checkVideo(sound.url);
-      return startPair(key, x, m, movieTitle(m.title), sound);
-    }
     let url = x.url;
     if (m.srt) {
       if (!["vtt", "ttml"].includes(x.type))
@@ -614,6 +350,16 @@ async function analyze(x, tab, parsed) {
   )
     throw Error("ERR_UNSUPPORTED_FORMAT");
   const { children, ...analysis } = result;
+  analysis.variants = analysis.variants.map(({ uri, ...v }) => {
+    if (x.type !== "hls" || !uri || analysis.blocked || v.disabled) return v;
+    try {
+      const url = new URL(uri, x.url);
+      if (url.origin === new URL(x.url).origin && publicAddress(url.href) &&
+          !providerOf(url.href) && !pastExpiry(url.href))
+        return { ...v, playlistUrl: url.href };
+    } catch { /* invalid address */ }
+    return v;
+  });
   // Resolve each address once, here. Bases of a DASH manifest apply in order.
   analysis.subtitles = (analysis.subtitles || []).map(({ uris, ...t }) => {
     let url = x.url;
@@ -622,7 +368,7 @@ async function analyze(x, tab, parsed) {
     } catch {
       url = "";
     }
-    return publicAddress(url) ? { ...t, url } : { ...t, disabled: true };
+    return publicAddress(url) && !providerOf(url) ? { ...t, url } : { ...t, disabled: true };
   });
   const k = "tab" + tab;
   await serialize(async () => {
@@ -633,7 +379,10 @@ async function analyze(x, tab, parsed) {
     for (const y of data.items) if (y.group === x.id) delete y.group;
     current.childKeys = [];
     if (children.length) {
-      const urls = new Set(children.map((s) => new URL(s, x.url).href));
+      const urls = new Set(children.flatMap((s) => {
+        try { const u = new URL(s, x.url).href; return publicAddress(u) && !providerOf(u) ? [u] : []; }
+        catch { return []; }
+      }));
       current.childKeys = await Promise.all(
         [...urls].map((url) => fingerprint(url)),
       );
@@ -664,16 +413,9 @@ async function handle(m) {
     if (id) throw Error(providerError(id));
   }
   if (m.action === "scan") return scanPlayers(m.tab);
-  if (m.action === "ping") {
-    const code = await companionProblem();
-    // The popup asks once per browser session while everything works.
-    await S.set({ companion: !code });
-    if (code) throw Error(code);
-    return { version: companionVersion };
-  }
+  if (m.action === "ping") return { version: chrome.runtime.getManifest().version, browserOnly: true };
   if (m.action === "links") return collectLinks(m.tab);
   if (m.action === "clear") return clearTab(m.tab);
-  if (m.action === "merge") return openMerge();
   if (m.action === "disable") {
     expireTrace(null);
     Live.clear(null);
@@ -723,30 +465,23 @@ async function handle(m) {
     });
   if (m.action === "subtitles") return exportSubtitles(x, m);
   if (m.action === "download") {
+    if (stream(x)) throw Error("ERR_PLAYLIST_INFO_ONLY");
     if (
       m.batch &&
-      (!x.player || x.player.duration < 120 || stream(x) || isSub(x))
+      (!x.player || x.player.duration < 120 || stream(x) || isSub(x) || isAudio(x))
     )
       throw Error("ERR_UNSUPPORTED_FORMAT");
     // Subtitles first, so the finished video always has them next to it.
     // Their errors stay in their own record and do not stop the video.
-    if (m.subtitles && !isSub(x))
+    if (m.subtitles && !isSub(x) && !isAudio(x))
       await exportSubtitles(x, m).catch((e) => warn(problem(e)));
     return start(x, m);
   }
   if (controls.includes(m.action)) {
     const j = await jobFor("job:" + x.id);
-    const port = ports.get("job:" + x.id);
-    if (port && active(j?.state)) return port.postMessage({ action: m.action });
-    if (
-      m.action === "cancel" &&
-      active(j?.state) &&
-      stopTransfer("job:" + x.id)
-    )
-      return;
     if (j?.downloadId && active(j.state))
       return chrome.downloads[m.action](j.downloadId);
-    if (m.action !== "cancel") throw Error("ERR_COMPANION_DISCONNECTED");
+    if (m.action !== "cancel") throw Error("ERR_DOWNLOAD_FAILED");
   }
   throw Error("ERR_UNSUPPORTED_FORMAT");
 }

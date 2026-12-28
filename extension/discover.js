@@ -292,7 +292,7 @@ if (!globalThis.vsdDiscover) {
     const title = known.get(video)?.meta?.title || "";
     const { state = "ready", progress = 0 } = b.job || {};
     const word = {
-      ready: "Tải video",
+      ready: b.capability === "PLAYLIST_INFO_ONLY" ? "Xem chất lượng" : "Tải video",
       busy: "Đang tải" + (progress ? " " + Math.round(progress) + "%" : ""),
       done: "Đã tải xong",
       failed: "Tải lỗi, bấm để xem",
@@ -310,7 +310,7 @@ if (!globalThis.vsdDiscover) {
     }))
       b.box.classList.toggle(name, on);
   }
-  function showButton(video, { id, job }) {
+  function showButton(video, { id, job, state }) {
     let b = buttons.get(video);
     if (!b) {
       const box = document.createElement("div");
@@ -352,6 +352,7 @@ if (!globalThis.vsdDiscover) {
     }
     b.id = id;
     b.job = job;
+    b.capability = state;
     describe(video, b);
     // An open label must not move while the user reads or presses it.
     if (!b.corner || !b.box.matches(":hover,:focus-within")) choose(video, b);

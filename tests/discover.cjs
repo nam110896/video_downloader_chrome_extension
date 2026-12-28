@@ -194,7 +194,7 @@ const state = async (videos, items, more = {}, url) => {
     [undefined, "UNSUPPORTED", false],
   ]);
   const hls = item("h", "x/master.m3u8");
-  assert.deepEqual(await state([video(1)], [hls]), [["h", "UNKNOWN", true]]);
+  assert.deepEqual(await state([video(1)], [hls]), [["h", "PLAYLIST_INFO_ONLY", true]]);
   assert.deepEqual(await state([video(1), video(2)], [hls]), [
     [undefined, "UNSUPPORTED", false],
     [undefined, "UNSUPPORTED", false],
@@ -210,10 +210,10 @@ const state = async (videos, items, more = {}, url) => {
     analysis: { variants: [], audios: [], ...analysis },
   });
   assert.deepEqual(await state([video(1)], [read({ audios: [{ id: "0" }] })]), [
-    ["h", "REQUIRES_MUXING", true],
+    ["h", "PLAYLIST_INFO_ONLY", true],
   ]);
   assert.deepEqual(await state([video(1)], [read({})]), [
-    ["h", "AVAILABLE", true],
+    ["h", "PLAYLIST_INFO_ONLY", true],
   ]);
   assert.deepEqual(
     await state([video(1)], [read({ blocked: "Chưa hỗ trợ live" })]),
@@ -235,7 +235,7 @@ const state = async (videos, items, more = {}, url) => {
       [video(1)],
       [old, hls, item("low", "x/low.m3u8", { at: now + 50 })],
     ),
-    [["h", "UNKNOWN", true]],
+    [["h", "PLAYLIST_INFO_ONLY", true]],
   );
   // A feed: the id of the post is in the address of one source.
   const a = item("a", "ext/1870001112223334444/pl/a.m3u8"),
@@ -253,8 +253,8 @@ const state = async (videos, items, more = {}, url) => {
       "https://x.com/home",
     ),
     [
-      ["b", "UNKNOWN", true],
-      ["a", "UNKNOWN", true],
+      ["b", "PLAYLIST_INFO_ONLY", true],
+      ["a", "PLAYLIST_INFO_ONLY", true],
       [undefined, "UNSUPPORTED", false],
     ],
   );

@@ -1,9 +1,10 @@
 function bestVariant(variants = []) {
+  const side = (v) => Math.min(v.width || v.height || 0, v.height || v.width || 0);
   return variants
     .filter((v) => !v.disabled)
     .sort(
       (a, b) =>
-        (Number(b.height) || 0) - (Number(a.height) || 0) ||
+        side(b) - side(a) ||
         (Number(b.bandwidth) || 0) - (Number(a.bandwidth) || 0),
     )[0];
 }
@@ -157,7 +158,7 @@ function parseHls(text) {
     variants = [{ id: "0", audio: "unknown", label: "HLS · Chất lượng nguồn" }];
   const subs = media.filter((m) => m.type === "SUBTITLES" && m.uri);
   return {
-    variants,
+    variants: variants.map((v) => ({ ...v, ...(found.length && keys[Number(v.id)]?.uri && !keys[Number(v.id)].uri.startsWith("#") ? { uri: keys[Number(v.id)].uri } : {}) })),
     tracks,
     children,
     blocked,
@@ -309,7 +310,7 @@ function parseMedia(type, text) {
   return r;
 }
 const MIMES =
-  "application/vnd.apple.mpegurl application/x-mpegurl audio/mpegurl audio/x-mpegurl application/dash+xml video/mp2t video/mp4 audio/mp4 application/octet-stream application/xml text/xml application/json text/html text/plain other missing".split(
+  "application/vnd.apple.mpegurl application/x-mpegurl audio/mpegurl audio/x-mpegurl application/dash+xml video/mp2t video/mp4 audio/mp4 audio/m4a audio/x-m4a audio/mpeg audio/mp3 audio/x-mp3 audio/aac audio/x-aac application/octet-stream application/xml text/xml application/json text/html text/plain other missing".split(
     " ",
   );
 // An error with facts for the popup and the report: words from fixed lists and

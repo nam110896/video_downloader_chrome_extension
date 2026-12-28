@@ -69,7 +69,6 @@ assert.deepEqual(rights, [
   "downloads",
   "http://*/*",
   "https://*/*",
-  "nativeMessaging",
   "offscreen",
   "scripting",
   "storage",

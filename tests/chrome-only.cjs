@@ -1,0 +1,34 @@
+const fs = require("fs"), path = require("path"), vm = require("vm"), assert = require("node:assert/strict");
+const dir = path.join(__dirname,"../extension");
+const context = vm.createContext({URL, atob, console, Date});
+for(const f of ["shared.js","provider.js","analysis.js","adapters.js","media-info.js"])
+  vm.runInContext(fs.readFileSync(path.join(dir,f),"utf8"),context);
+const run = s => vm.runInContext(s,context);
+const m = JSON.parse(fs.readFileSync(path.join(dir,"manifest.json")));
+assert(!m.permissions.includes("nativeMessaging"));
+for(const f of fs.readdirSync(dir).filter(f=>f.endsWith(".js")))
+  assert(!/\b(?:sendNativeMessage|connectNative)\s*\(/.test(fs.readFileSync(path.join(dir,f),"utf8")),f);
+run(`const synthetic = parseHls('#EXTM3U\\n#EXT-X-STREAM-INF:BANDWIDTH=1000000,RESOLUTION=854x480,CODECS="avc1,mp4a"\\n480.m3u8\\n#EXT-X-STREAM-INF:BANDWIDTH=2500000,RESOLUTION=1280x720,CODECS="avc1,mp4a"\\n720.m3u8\\n#EXT-X-STREAM-INF:BANDWIDTH=1500000,RESOLUTION=1280x720,CODECS="vp09"\\n720-low.m3u8')`);
+assert.equal(run("bestVariant(synthetic.variants).height"),720);
+assert.equal(run("bestVariant(synthetic.variants).bandwidth"),2500000);
+assert.equal(run("bestVariant(synthetic.variants).uri"),"720.m3u8");
+run(`const make=(id,width,height,type="mp4",extra={})=>({id,url:"https://fixture.example.org/"+id+"."+type,type,player:{width,height},...extra});
+const fixture=[make("low",854,480),make("high",1920,1080),make("audio",0,0,"m4a"),make("blocked",3840,2160,"mp4",{blockedByPlayer:true}),make("excluded",4000,2160,"mp4",{url:"https://video.googlevideo.com/a.mp4"})];`);
+assert.equal(run("highestDirect(fixture).id"),"high");
+assert.equal(run("highestDirect(fixture,720).id"),"low");
+assert.equal(run("highestDirect([make('a',0,0),make('b',0,0)])"),undefined);
+assert.equal(run("highestDirect([make('a',0,0)]).id"),"a");
+run(`const pageVideo={videoWidth:1280,videoHeight:720,duration:24,paused:false,ended:false,mediaKeys:null,getBoundingClientRect:()=>({width:1280,height:720}),get currentSrc(){throw Error('must not read source')}};
+const document={title:"Synthetic page",querySelectorAll:()=>[pageVideo]};`);
+const info=run("playbackSnapshot()");
+assert.equal(info.player.width,1280);
+assert(!("url" in info.player) && !("currentSrc" in info.player));
+assert.equal(run("providerOf('https://www.youtube.com/watch?v=fixture')"),"paused");
+assert.equal(run("youtubePage('https://www.youtube.com/watch?v=abcdefghijk').id"),"abcdefghijk");
+assert.equal(run("youtubePage('https://youtu.be/abcdefghijk').watch"),true);
+assert.equal(run("youtubePage('https://www.youtube.com/shorts/abcdefghijk').kind"),"Shorts");
+assert.equal(run("youtubePage('https://www.youtube.com.evil.example/watch?v=abcdefghijk')"),null);
+assert.equal(run("youtubePage('https://video.googlevideo.com/videoplayback')"),null);
+assert.equal(run("youtubePage('https://www.youtube.com/').watch"),false);
+assert.equal(run("excludedItem({url:'https://video.googlevideo.com/videoplayback'})"),true);
+console.log("Chrome-only manifest, highest quality, safe playback metadata and exclusion assertions OK");

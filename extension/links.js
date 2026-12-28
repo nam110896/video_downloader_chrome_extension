@@ -1,8 +1,8 @@
 // The TXT list of found addresses, written only when the user asks for it.
 // It holds complete addresses. The error report never does.
 const hint = {
-  hls: "Companion (playlist HLS)",
-  dash: "Companion (playlist DASH)",
+  hls: "Playlist HLS (thông tin)",
+  dash: "Playlist DASH (thông tin)",
 };
 function expiryOf(url) {
   const q = new URL(url).searchParams;
@@ -32,7 +32,7 @@ function linkList(tabs, now = new Date()) {
   for (const { page, title, items, names } of tabs) {
     if (providerOf(page)) continue;
     const usable = items.filter(
-      (x) => !excludedItem(x) && !x.unverified && !x.blockedByPlayer,
+      (x) => !excludedItem(x) && !x.unverified && !x.blockedByPlayer && !x.analysis?.blocked && !pastExpiry(x.url),
     );
     if (!usable.length) continue;
     out.push("=".repeat(60), "TRANG: " + flat(title), "Địa chỉ: " + page, "");
@@ -42,7 +42,7 @@ function linkList(tabs, now = new Date()) {
       put([
         ["Tên", x.title || names[tag?.video] || x.track?.name || title],
         ["Loại", x.type.toUpperCase()],
-        ["Track", TAG_PARTS[tag?.part]],
+        ["Track", isAudio(x) ? "Chỉ có tiếng" : TAG_PARTS[tag?.part]],
         [
           "Chất lượng",
           (x.analysis?.variants || [])
@@ -62,6 +62,8 @@ function linkList(tabs, now = new Date()) {
         ["Ghi chú", inParts(x) && "Chỉ là một phần của video"],
         ["Cách tải", hint[x.type] || "Chrome tải trực tiếp"],
         ["Link", x.url],
+        ["Chất lượng playlist cao nhất", stream(x) && bestVariant(x.analysis?.variants)?.label],
+        ["Playlist lựa chọn", stream(x) && (()=>{ const u=bestVariant(x.analysis?.variants)?.playlistUrl; return u && !providerOf(u) && !pastExpiry(u) ? u : ""; })()],
       ]);
       for (const t of x.analysis?.subtitles || [])
         if (t.url && !providerOf(t.url))
